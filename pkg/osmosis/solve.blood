@@ -3,7 +3,9 @@
 /// stands). The method is the one that Erin Catto calls soft steps; the code is our own.
 namespace osmosis
 
-priv const PARTS: u64 = 4
+const PARTS: u64 = 4
+/// More than anything is ever pushed.
+const ENDLESS: f32 = 1000000000.0
 pub const GRAVITY: f32 = 9.81
 /// The fastest that two bodies that overlap are pushed apart, in meters a second.
 priv const PUSH_OUT: f32 = 3.0
@@ -38,8 +40,8 @@ struct Contact {
     bounce: f32,
     /// One of the two does not move: the spring is stiffer.
     firm: bool = false,
-    /// The most that each point can push in a small step: what a wall's mortar bears, when a block of one is held.
-    bears: f32 = 1000000000.0,
+    /// The most that all points can still push in this step: what is left of a wall's mortar, when a block of one is held.
+    bears: f32 = ENDLESS,
     /// Friction acts at the middle of the points: along two directions, and as a twist about `n`.
     ca: Vec3 = Vec3 {},
     cb: Vec3 = Vec3 {},
@@ -135,6 +137,8 @@ priv fn bite(mut c: Contact, mut bodies: [Body], inv_h: f32, soft: Soft, spring:
     let a = c.a
     let b = c.b
     let drift = bodies[b].dp.sub(bodies[a].dp)
+    let spare = c.bears
+    for i in 0..c.count { spare -= c.p[i].push }
     for i in 0..c.count {
         let p = c.p[i]
         let moved = drift.add(bodies[b].dq.turn(p.rb).sub(p.rb)).sub(bodies[a].dq.turn(p.ra).sub(p.ra))
@@ -152,8 +156,9 @@ priv fn bite(mut c: Contact, mut bodies: [Body], inv_h: f32, soft: Soft, spring:
         }
         let vn = c.n.dot(parting(bodies, a, b, p.ra, p.rb))
         let next = hi(p.push - p.mass * (mass * vn + bias) - keep * p.push, 0.0)
-        if next > c.bears { next = c.bears }
+        if next > p.push + spare { next = hi(p.push + spare, 0.0) }
         let more = next - p.push
+        spare -= more
         c.p[i].push = next
         c.p[i].most = hi(p.most, next)
         shove(mut bodies, a, b, p.ra, p.rb, c.n.scale(more))
@@ -186,7 +191,8 @@ priv fn bounce(mut c: Contact, mut bodies: [Body]) {
     if c.bounce <= 0.0 { return }
     for i in 0..c.count {
         let p = c.p[i]
-        if p.closing > 0.0 - DULL || p.most == 0.0 { continue }
+        // A wall throws nothing back: whether it gave way is only known after this step.
+        if p.closing > 0.0 - DULL || p.most == 0.0 || c.bears < ENDLESS { continue }
         let vn = c.n.dot(parting(bodies, c.a, c.b, p.ra, p.rb))
         let next = hi(p.push - p.mass * (vn + c.bounce * p.closing), 0.0)
         c.p[i].push = next
@@ -216,6 +222,10 @@ priv fn solve(mut bodies: [Body], mut contacts: [Contact], dt: f32) {
             bodies[i].dq = spun(bodies[i].dq, bodies[i].w, h)
         }
         for k in 0..contacts.len() { bite(mut contacts[k], mut bodies, inv_h, if contacts[k].firm { stiff } else { soft }, false) }
+        for k in 0..contacts.len() {
+            if contacts[k].bears == ENDLESS { continue }
+            for i in 0..contacts[k].count { contacts[k].bears -= contacts[k].p[i].push }
+        }
     }
     for k in 0..contacts.len() { bounce(mut contacts[k], mut bodies) }
 }

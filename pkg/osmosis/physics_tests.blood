@@ -149,7 +149,7 @@ test "a heap ends the same on every machine" {
     let w = heap(3)
     w.blast(Vec3.new(0.0, 0.0, 1.0), 4.0, out: 6.0)
     for _ in 0..300 { step(mut w) }
-    assert w.fingerprint() == 8535677609641449425u64
+    assert w.fingerprint() == 1145590062068476739u64
 }
 
 test "a slow frame takes no more steps than the limit, and the world does not jump" {

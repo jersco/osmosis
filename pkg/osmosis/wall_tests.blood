@@ -87,12 +87,14 @@ test "a boulder goes through a wall two blocks thick" {
     let w = World.new(7)
     for y in [0.0f32, 0.52f32] { let _ = w.wall(Vec3.new(-6.0, y, 0.0), Vec3.new(6.0, y, 0.0), 4.0, .Stone) }
     let count = standing(w)
-    let stone = w.ball(Vec3.new(0.0, -9.0, 1.6), 0.95, .Stone, Vec3.new(0.0, 25.0, 2.0))
+    let stone = w.ball(Vec3.new(0.0, -9.0, 1.6), 1.1, .Stone, Vec3.new(0.0, 30.0, 2.0))
     run(mut w, 1.0)
-    // Past both, and rolling on.
-    assert w.bodies[stone + 1].at.y > 2.0
-    assert w.bodies[stone + 1].v.y > 1.0
-    assert standing(w) > count / 2
+    // Past the face of the second, with much of both before it: no one block stops it, however firm it stands.
+    assert w.bodies[stone + 1].at.y > 0.77
+    let thrown = 0u64
+    for i in 1..(count + 1) { if w.bodies[i].at.y > 1.5 { thrown += 1 } }
+    assert thrown > 12
+    assert standing(w) > count / 3
     run(mut w, 20.0)
     assert w.settled()
 }

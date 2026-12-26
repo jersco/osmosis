@@ -41,7 +41,8 @@ Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar,
 
 - **A wall costs nothing while it stands.** Its blocks have no joints for the solver: a block stands as long as it has
   its mortar and a way down to the ground. A hit harder than the mortar knocks it out, and what has no way down then
-  falls. So a standing wall does not sway.
+  falls. So a standing wall does not sway. It holds nothing back harder than its mortar bears either: a boulder goes
+  through a wall of two rows as it does through one.
 - **What lies still is fixed again** until something hits it or what it lies on moves.
 - **The same seed and calls give the same bits** on every machine: the engine uses only `+ - * /` and square root.
 - **Rules decide, physics shows.** Nothing here should decide who wins.
