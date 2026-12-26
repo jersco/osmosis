@@ -61,21 +61,21 @@ Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar,
 
 ## Speed
 
-Measured on an Apple Silicon Mac that was busy with other work (load 25 to 35) and at low priority, so read the times
-as an upper bound; the quiet measurement is still to do. 300 steps of 1/60 s:
+Measured on an Apple Silicon Mac, 300 steps of 1/60 s, the middle of three runs that hardly differed:
 
-| Scene | Native, typical / mean | wasm in Node 24, typical / mean |
+| Scene | Native, typical / 99 of 100 / slowest | Chromium, typical / 99 of 100 / slowest |
 |---|---|---|
-| 200 loose blocks hit by a ball | 0.7 / 1.3 ms | 1.0 / 1.6 ms |
-| a standing wall of 200 blocks hit by a ball | 0.16 / 0.19 ms | 0.21 / 0.35 ms |
-| 1,000 blocks at rest | 0.001 ms | 0.001 ms |
+| 200 loose blocks hit by a ball | 0.30 / 0.95 / 1.0 ms | 0.33 / 1.1 / 2.5 ms |
+| a standing wall of 200 blocks hit by a ball | 0.07 / 0.26 / 0.28 ms | 0.08 / 0.28 / 0.30 ms |
+| 1,000 blocks at rest | 0 ms | 0 ms |
 
-The slowest steps in a crash took 15 to 30 ms, which is mostly the busy machine: steps with the same work varied
-several times over. The wasm memory is 20 MB. A web build grows by about 107 KB (53 KB gzipped), or 88 KB (46 KB) with
-`--opt z`, the benchmark scenes included.
+The browser's slowest step is the very first, while it still makes the code ready; every later one took less than 1.3 ms.
+The wasm memory is 23 MB. A web build grows by about 107 KB (53 KB gzipped), or 88 KB (46 KB) with `--opt z`, the
+benchmark scenes included.
 
 bbox3d 0.2.2 on a like scene (200 blocks, a ball, 4 substeps) took 0.2 to 0.4 ms typical and 0.3 ms mean, and added
-1.1 MB to a web build (0.7 MB with `--opt z`). It is faster in a crash and does much more; osmosis is smaller.
+1.1 MB to a web build (0.7 MB with `--opt z`). It is faster in a crash (osmosis: 0.43 ms mean)
+and does much more; osmosis is smaller.
 
 ## Work on it
 
