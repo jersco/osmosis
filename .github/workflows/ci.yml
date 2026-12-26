@@ -30,6 +30,12 @@ jobs:
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - run: blood check
       - run: blood test --release
+      # Apple's clang makes no wasm.
+      - if: runner.os == 'macOS'
+        run: |
+          brew install llvm lld
+          echo "BLOOD_CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=$(brew --prefix lld)/bin/wasm-ld" >> "$GITHUB_ENV"
       - name: The same result natively and as wasm
         run: |
           blood build bench.main --release -o "$RUNNER_TEMP/bench"
