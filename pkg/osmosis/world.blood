@@ -38,6 +38,8 @@ pub struct World {
     /// How far each block of a wall hangs out, while it is being worked out.
     priv hang: Vec<u32>,
     priv crumbs: Vec<Crumb>,
+    /// The number of the next chip or cloud: far above any body's.
+    priv born: u32,
     priv dice: Dice,
     priv ahead: f32,
     priv pieces: Vec<Piece>,
@@ -62,6 +64,7 @@ pub fn World.new(seed: u64) -> World {
         waking: [],
         hang: [],
         crumbs: [],
+        born: 0x4000_0000,
         dice: Dice { at: seed },
         ahead: 0.0,
         pieces: [],
@@ -168,7 +171,7 @@ priv fn World.paint(mut w: World, alpha: f32) {
         let q = b.was_turn
         let r = b.turn
         let turn = Quat { x: q.x + (r.x - q.x) * alpha, y: q.y + (r.y - q.y) * alpha, z: q.z + (r.z - q.z) * alpha, w: q.w + (r.w - q.w) * alpha }.unit()
-        w.pieces.push(Piece { at, turn, half: b.half, kind: if b.round { .Ball } else { .Block }, material: b.material, fade: 1.0 })
+        w.pieces.push(Piece { at, turn, half: b.half, kind: if b.round { .Ball } else { .Block }, material: b.material, fade: 1.0, number: (i - 1).to_u32() })
     }
     for c in w.crumbs { w.pieces.push(c.piece()) }
     w.stale = false

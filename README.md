@@ -19,7 +19,7 @@ let _ = world.wall(osmosis.Vec3.new(-5.0, 0.0, 0.0), osmosis.Vec3.new(5.0, 0.0, 
 let _ = world.ball(osmosis.Vec3.new(0.0, -9.0, 1.6), 0.8, .Stone, osmosis.Vec3.new(0.0, 22.0, 3.0))
 // each frame:
 let _ = world.advance(frame_seconds)
-for piece in world.pieces() { draw(piece) }                        // at, turn, half, kind, material, fade
+for piece in world.pieces() { draw(piece) }                        // at, turn, half, kind, material, fade, number
 ```
 
 | Call | What it does |

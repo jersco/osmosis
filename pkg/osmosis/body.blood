@@ -54,6 +54,8 @@ pub struct Piece {
     pub material: Material,
     /// 1 until a chip or a cloud of dust begins to go, then down to 0.
     pub fade: f32,
+    /// Its own for as long as it is there: so it can be told from the others, and always look the same.
+    pub number: u32,
 }
 
 /// Whether a body moves, and if not, what would make it.

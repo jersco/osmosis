@@ -4,7 +4,7 @@
 namespace osmosis
 
 priv const PARTS: u64 = 4
-priv const GRAVITY: f32 = 9.81
+pub const GRAVITY: f32 = 9.81
 /// The fastest that two bodies that overlap are pushed apart, in meters a second.
 priv const PUSH_OUT: f32 = 3.0
 /// A hit slower than this does not bounce.
