@@ -8,7 +8,7 @@ It is young: what is below works and is tested, and no game has been built on it
 ## Use it
 
 ```sh
-blood pkg add github:jersco/osmosis@TAG --name=osmosis --path=pkg/osmosis --caps=
+blood pkg add github:jersco/osmosis@TAG --name=osmosis --path=pkg/osmosis
 ```
 
 No release is tagged yet: until one is, give a commit with `--rev` instead of `@TAG`.
