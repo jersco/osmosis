@@ -29,13 +29,13 @@ priv fn puff(mut w: World, at: Vec3, push: f32) {
     let dust = 0u32
     let chips = 0u32
     for c in w.crumbs { if c.dust { dust += 1 } else { chips += 1 } }
-    let clouds = std.num.min(1 + (push / 4000.0).to_u32(), 6u32)
+    let clouds = std.num.min(1 + (push / 2500.0).to_u32(), 9u32)
     for _ in 0..clouds {
         if dust >= w.limits.dust { break }
         dust += 1
         let off = Vec3.new(w.dice.sway(), w.dice.sway(), w.dice.sway())
-        let v = Vec3.new(w.dice.sway() * 1.6, w.dice.sway() * 1.6, w.dice.roll() * 1.2)
-        let size = 0.14 + 0.16 * w.dice.roll()
+        let v = Vec3.new(w.dice.sway() * 2.6, w.dice.sway() * 2.6, w.dice.roll() * 1.8)
+        let size = 0.25 + 0.35 * w.dice.roll()
         let life = 2.2 + 2.6 * w.dice.roll()
         w.crumbs.push(Crumb { at: at.plus(off, 0.3), v, size, life, dust: true, number: w.born })
         w.born += 1
