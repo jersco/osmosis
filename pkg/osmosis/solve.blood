@@ -1,0 +1,218 @@
+/// The solver: a step is cut into four small ones, and in each the contacts push like stiff springs that are damped
+/// away (so that a pile comes to rest), starting from the push that they needed a step before (so that a tall one
+/// stands). The method is the one that Erin Catto calls soft steps; the code is our own.
+namespace osmosis
+
+priv const PARTS: u64 = 4
+priv const GRAVITY: f32 = 9.81
+/// The fastest that two bodies that overlap are pushed apart, in meters a second.
+priv const PUSH_OUT: f32 = 3.0
+/// A hit slower than this does not bounce.
+priv const DULL: f32 = 1.0
+
+@derive(Copy)
+struct Point {
+    /// From each body's middle to the point, when the step began.
+    ra: Vec3 = Vec3 {},
+    rb: Vec3 = Vec3 {},
+    sep: f32 = 0.0,
+    /// The point in the first body's frame, to know it again in the next step.
+    mine: Vec3 = Vec3 {},
+    mass: f32 = 0.0,
+    push: f32 = 0.0,
+    /// The hardest that it pushed in this step: it really touched if this is not zero.
+    most: f32 = 0.0,
+    /// How fast the two came together when the step began, below zero.
+    closing: f32 = 0.0,
+}
+
+@derive(Copy)
+struct Contact {
+    key: u64,
+    a: u64,
+    b: u64,
+    n: Vec3,
+    count: u64,
+    p: [Point; 4],
+    grip: f32,
+    bounce: f32,
+    /// One of the two does not move: the spring is stiffer.
+    firm: bool = false,
+    /// Friction acts at the middle of the points: along two directions, and as a twist about `n`.
+    ca: Vec3 = Vec3 {},
+    cb: Vec3 = Vec3 {},
+    t1: Vec3 = Vec3 {},
+    t2: Vec3 = Vec3 {},
+    m1: f32 = 0.0,
+    m2: f32 = 0.0,
+    mt: f32 = 0.0,
+    arm: f32 = 0.0,
+    slide: Vec3 = Vec3 {},
+    twist: f32 = 0.0,
+}
+
+/// What the spring of a contact does in one small step.
+@derive(Copy)
+struct Soft { rate: f32, mass: f32, keep: f32 }
+
+fn Soft.of(hertz: f32, h: f32) -> Soft {
+    let omega = 6.2831853 * hertz
+    let a1 = 20.0 + h * omega
+    let a2 = h * omega * a1
+    let a3 = 1.0 / (1.0 + a2)
+    Soft { rate: omega / a1, mass: a2 * a3, keep: a3 }
+}
+
+priv fn give(bodies: [Body], i: u64, r: Vec3, along: Vec3) -> f32 {
+    let c = r.cross(along)
+    bodies[i].inv_mass + c.dot(bodies[i].inv_inertia.mul(c))
+}
+
+priv fn one_over(k: f32) -> f32 { if k > 0.0 { 1.0 / k } else { 0.0 } }
+
+/// Pushes the two bodies of a contact apart with `p` at the arms `ra` and `rb`.
+priv fn shove(mut bodies: [Body], a: u64, b: u64, ra: Vec3, rb: Vec3, p: Vec3) {
+    bodies[a].v = bodies[a].v.plus(p, 0.0 - bodies[a].inv_mass)
+    bodies[a].w = bodies[a].w.sub(bodies[a].inv_inertia.mul(ra.cross(p)))
+    bodies[b].v = bodies[b].v.plus(p, bodies[b].inv_mass)
+    bodies[b].w = bodies[b].w.add(bodies[b].inv_inertia.mul(rb.cross(p)))
+}
+
+priv fn twist(mut bodies: [Body], a: u64, b: u64, l: Vec3) {
+    bodies[a].w = bodies[a].w.sub(bodies[a].inv_inertia.mul(l))
+    bodies[b].w = bodies[b].w.add(bodies[b].inv_inertia.mul(l))
+}
+
+/// How fast the point of the second body leaves the point of the first.
+priv fn parting(bodies: [Body], a: u64, b: u64, ra: Vec3, rb: Vec3) -> Vec3 {
+    bodies[b].v.add(bodies[b].w.cross(rb)).sub(bodies[a].v).sub(bodies[a].w.cross(ra))
+}
+
+priv fn ready(mut contacts: [Contact], bodies: [Body]) {
+    for k in 0..contacts.len() {
+        let c = contacts[k]
+        let a = c.a
+        let b = c.b
+        c.firm = bodies[a].inv_mass == 0.0 || bodies[b].inv_mass == 0.0
+        let ca = Vec3 {}
+        let cb = Vec3 {}
+        for i in 0..c.count {
+            let p = c.p[i]
+            c.p[i].mass = one_over(give(bodies, a, p.ra, c.n) + give(bodies, b, p.rb, c.n))
+            c.p[i].closing = c.n.dot(parting(bodies, a, b, p.ra, p.rb))
+            c.p[i].most = 0.0
+            ca = ca.add(p.ra)
+            cb = cb.add(p.rb)
+        }
+        let share = 1.0 / c.count.to_f32()
+        c.ca = ca.scale(share)
+        c.cb = cb.scale(share)
+        let arm = 0.0
+        for i in 0..c.count { arm += c.p[i].ra.sub(c.ca).length() }
+        c.arm = arm * share
+        let (t1, t2) = across(c.n)
+        c.t1 = t1
+        c.t2 = t2
+        c.m1 = one_over(give(bodies, a, c.ca, t1) + give(bodies, b, c.cb, t1))
+        c.m2 = one_over(give(bodies, a, c.ca, t2) + give(bodies, b, c.cb, t2))
+        c.mt = one_over(c.n.dot(bodies[a].inv_inertia.mul(c.n)) + c.n.dot(bodies[b].inv_inertia.mul(c.n)))
+        // What slid last step, laid into this step's plane.
+        c.slide = c.slide.plus(c.n, 0.0 - c.slide.dot(c.n))
+        contacts[k] = c
+    }
+}
+
+priv fn warm(mut bodies: [Body], c: Contact) {
+    for i in 0..c.count { shove(mut bodies, c.a, c.b, c.p[i].ra, c.p[i].rb, c.n.scale(c.p[i].push)) }
+    shove(mut bodies, c.a, c.b, c.ca, c.cb, c.slide)
+    twist(mut bodies, c.a, c.b, c.n.scale(c.twist))
+}
+
+/// One round over one contact. With `spring` the overlap is pushed out; without, only the closing speed is taken away.
+priv fn bite(mut c: Contact, mut bodies: [Body], inv_h: f32, soft: Soft, spring: bool) {
+    let a = c.a
+    let b = c.b
+    let drift = bodies[b].dp.sub(bodies[a].dp)
+    for i in 0..c.count {
+        let p = c.p[i]
+        let moved = drift.add(bodies[b].dq.turn(p.rb).sub(p.rb)).sub(bodies[a].dq.turn(p.ra).sub(p.ra))
+        let sep = p.sep + c.n.dot(moved)
+        let bias = 0.0
+        let mass = 1.0
+        let keep = 0.0
+        if sep > 0.0 {
+            // Not there yet: as fast as it may close without going through.
+            bias = sep * inv_h
+        } else if spring {
+            bias = hi(soft.mass * soft.rate * sep, 0.0 - PUSH_OUT)
+            mass = soft.mass
+            keep = soft.keep
+        }
+        let vn = c.n.dot(parting(bodies, a, b, p.ra, p.rb))
+        let next = hi(p.push - p.mass * (mass * vn + bias) - keep * p.push, 0.0)
+        let more = next - p.push
+        c.p[i].push = next
+        c.p[i].most = hi(p.most, next)
+        shove(mut bodies, a, b, p.ra, p.rb, c.n.scale(more))
+    }
+    let total = 0.0
+    for i in 0..c.count { total += c.p[i].push }
+    let most = c.grip * total
+    let v = parting(bodies, a, b, c.ca, c.cb)
+    let s1 = c.slide.dot(c.t1) - c.m1 * v.dot(c.t1)
+    let s2 = c.slide.dot(c.t2) - c.m2 * v.dot(c.t2)
+    let l = (s1 * s1 + s2 * s2).sqrt()
+    if l > most {
+        let k = if l > 0.0 { most / l } else { 0.0 }
+        s1 = s1 * k
+        s2 = s2 * k
+    }
+    let slide = c.t1.scale(s1).plus(c.t2, s2)
+    shove(mut bodies, a, b, c.ca, c.cb, slide.sub(c.slide))
+    c.slide = slide
+    // A patch also holds against turning about its own middle, the more the wider it is.
+    let spin = c.n.dot(bodies[b].w.sub(bodies[a].w))
+    let held = c.grip * total * c.arm
+    let next = clampf(c.twist - c.mt * spin, 0.0 - held, held)
+    twist(mut bodies, a, b, c.n.scale(next - c.twist))
+    c.twist = next
+}
+
+/// The speed that a hit gives back.
+priv fn bounce(mut c: Contact, mut bodies: [Body]) {
+    if c.bounce <= 0.0 { return }
+    for i in 0..c.count {
+        let p = c.p[i]
+        if p.closing > 0.0 - DULL || p.most == 0.0 { continue }
+        let vn = c.n.dot(parting(bodies, c.a, c.b, p.ra, p.rb))
+        let next = hi(p.push - p.mass * (vn + c.bounce * p.closing), 0.0)
+        c.p[i].push = next
+        shove(mut bodies, c.a, c.b, p.ra, p.rb, c.n.scale(next - p.push))
+    }
+}
+
+/// Moves every body that moves through one step, holding the contacts apart. `dp` and `dq` of each say how far it got.
+priv fn solve(mut bodies: [Body], mut contacts: [Contact], dt: f32) {
+    let h = dt / PARTS.to_f32()
+    let inv_h = 1.0 / h
+    let soft = Soft.of(30.0, h)
+    let stiff = Soft.of(60.0, h)
+    ready(mut contacts, bodies)
+    for _ in 0..PARTS {
+        for i in 0..bodies.len() {
+            if bodies[i].state != .Moving { continue }
+            bodies[i].v.z -= GRAVITY * h
+            bodies[i].v = bodies[i].v.scale(1.0 - 0.02 * h)
+            bodies[i].w = bodies[i].w.scale(1.0 - 0.1 * h)
+        }
+        for k in 0..contacts.len() { warm(mut bodies, contacts[k]) }
+        for k in 0..contacts.len() { bite(mut contacts[k], mut bodies, inv_h, if contacts[k].firm { stiff } else { soft }, true) }
+        for i in 0..bodies.len() {
+            if bodies[i].state != .Moving { continue }
+            bodies[i].dp = bodies[i].dp.plus(bodies[i].v, h)
+            bodies[i].dq = spun(bodies[i].dq, bodies[i].w, h)
+        }
+        for k in 0..contacts.len() { bite(mut contacts[k], mut bodies, inv_h, if contacts[k].firm { stiff } else { soft }, false) }
+    }
+    for k in 0..contacts.len() { bounce(mut contacts[k], mut bodies) }
+}

@@ -1,0 +1,293 @@
+/// Where two shapes touch. A touch has a direction (from the first shape to the second) and up to four points, each
+/// with its distance: below zero the two overlap. Points are also found a little before the shapes meet (`margin`), so
+/// that the solver can stop a fast one at the surface instead of behind it.
+namespace osmosis
+
+@derive(Copy)
+struct Touch {
+    n: Vec3 = Vec3 {},
+    count: u64 = 0,
+    at: [Vec3; 4],
+    sep: [f32; 4],
+}
+
+fn Touch.none() -> Touch { Touch { at: [Vec3 {}, Vec3 {}, Vec3 {}, Vec3 {}], sep: [0.0, 0.0, 0.0, 0.0] } }
+
+fn Touch.one(n: Vec3, at: Vec3, sep: f32) -> Touch { Touch { n, count: 1, at: [at, Vec3 {}, Vec3 {}, Vec3 {}], sep: [sep, 0.0, 0.0, 0.0] } }
+
+/// The shapes of `a` and `b`. The direction goes from `a` to `b`.
+priv fn touching(a: Body, b: Body, margin: f32) -> Touch {
+    if a.round && b.round { return balls(a.at, a.half.x, b.at, b.half.x, margin) }
+    if b.round { return box_ball(a.at, Axes.of(a.turn), a.half, b.at, b.half.x, margin) }
+    if a.round {
+        let t = box_ball(b.at, Axes.of(b.turn), b.half, a.at, a.half.x, margin)
+        t.n = t.n.scale(-1.0)
+        return t
+    }
+    boxes(a.at, Axes.of(a.turn), a.half, b.at, Axes.of(b.turn), b.half, margin)
+}
+
+/// The ground is the plane at height zero. The direction goes from the ground up.
+priv fn grounded(b: Body, margin: f32) -> Touch {
+    let up = Vec3.new(0.0, 0.0, 1.0)
+    if b.round {
+        let sep = b.at.z - b.half.x
+        if sep > margin { return Touch.none() }
+        return Touch.one(up, Vec3.new(b.at.x, b.at.y, sep * 0.5), sep)
+    }
+    let a = Axes.of(b.turn)
+    let x = a.x.scale(b.half.x)
+    let y = a.y.scale(b.half.y)
+    let z = a.z.scale(b.half.z)
+    let t = Touch.none()
+    t.n = up
+    for i in 0..8 {
+        let c = b.at.plus(x, if i & 1 == 0 { -1.0 } else { 1.0 }).plus(y, if i & 2 == 0 { -1.0 } else { 1.0 }).plus(z, if i & 4 == 0 { -1.0 } else { 1.0 })
+        if c.z > margin { continue }
+        let p = Vec3.new(c.x, c.y, c.z * 0.5)
+        if t.count < 4 {
+            t.at[t.count] = p
+            t.sep[t.count] = c.z
+            t.count += 1
+        } else {
+            // Deep in the ground: the four lowest corners.
+            let high = 0u64
+            for k in 1..4 { if t.sep[k] > t.sep[high] { high = k } }
+            if c.z < t.sep[high] {
+                t.at[high] = p
+                t.sep[high] = c.z
+            }
+        }
+    }
+    t
+}
+
+priv fn balls(pa: Vec3, ra: f32, pb: Vec3, rb: f32, margin: f32) -> Touch {
+    let d = pb.sub(pa)
+    let dist = d.length()
+    let sep = dist - ra - rb
+    if sep > margin { return Touch.none() }
+    let n = if dist > 0.000001 { d.scale(1.0 / dist) } else { Vec3.new(0.0, 0.0, 1.0) }
+    Touch.one(n, pa.plus(n, ra + sep * 0.5), sep)
+}
+
+priv fn box_ball(pa: Vec3, a: Axes, h: Vec3, pb: Vec3, r: f32, margin: f32) -> Touch {
+    let c = a.in(pb.sub(pa))
+    let near = Vec3.new(clampf(c.x, 0.0 - h.x, h.x), clampf(c.y, 0.0 - h.y, h.y), clampf(c.z, 0.0 - h.z, h.z))
+    let d = c.sub(near)
+    let dist = d.length()
+    if dist > 0.000001 {
+        let sep = dist - r
+        if sep > margin { return Touch.none() }
+        let n = a.out(d.scale(1.0 / dist))
+        return Touch.one(n, pa.add(a.out(near)).plus(n, sep * 0.5), sep)
+    }
+    // The ball's middle is inside: out through the nearest face.
+    let ix = h.x - absf(c.x)
+    let iy = h.y - absf(c.y)
+    let iz = h.z - absf(c.z)
+    let n = if ix <= iy && ix <= iz { a.x.scale(if c.x < 0.0 { -1.0 } else { 1.0 }) } else if iy <= iz { a.y.scale(if c.y < 0.0 { -1.0 } else { 1.0 }) } else { a.z.scale(if c.z < 0.0 { -1.0 } else { 1.0 }) }
+    Touch.one(n, pb, 0.0 - lo(ix, lo(iy, iz)) - r)
+}
+
+/// Half the length of a box's shadow on the unit direction `n`.
+priv fn shadow(a: Axes, h: Vec3, n: Vec3) -> f32 { absf(a.x.dot(n)) * h.x + absf(a.y.dot(n)) * h.y + absf(a.z.dot(n)) * h.z }
+
+/// Two boxes, by the separating axes: the six faces and the nine pairs of edges. The axis along which they overlap the
+/// least says how they touch: a face pressed by the other box's nearest face, or two edges that cross.
+priv fn boxes(pa: Vec3, a: Axes, ha: Vec3, pb: Vec3, b: Axes, hb: Vec3, margin: f32) -> Touch {
+    let d = pb.sub(pa)
+    let face_a = 0u64
+    let sep_a = 0.0 - std.f32.MAX
+    let face_b = 0u64
+    let sep_b = 0.0 - std.f32.MAX
+    for i in 0..3 {
+        let n = a.at(i)
+        let s = absf(d.dot(n)) - part(ha, i) - shadow(b, hb, n)
+        if s > margin { return Touch.none() }
+        if s > sep_a {
+            sep_a = s
+            face_a = i
+        }
+        let m = b.at(i)
+        let t = absf(d.dot(m)) - part(hb, i) - shadow(a, ha, m)
+        if t > margin { return Touch.none() }
+        if t > sep_b {
+            sep_b = t
+            face_b = i
+        }
+    }
+    let edge_i = 0u64
+    let edge_j = 0u64
+    let edge_n = Vec3 {}
+    let sep_e = 0.0 - std.f32.MAX
+    for i in 0..3 {
+        for j in 0..3 {
+            let c = a.at(i).cross(b.at(j))
+            let l = c.length()
+            // Edges that run side by side have no axis of their own: the faces see to them.
+            if l < 0.01 { continue }
+            let n = c.scale(1.0 / l)
+            let s = absf(d.dot(n)) - shadow(a, ha, n) - shadow(b, hb, n)
+            if s > margin { return Touch.none() }
+            if s > sep_e {
+                sep_e = s
+                edge_i = i
+                edge_j = j
+                edge_n = n
+            }
+        }
+    }
+    // Faces are preferred by a hair: a touch that changes from face to edge and back loses its warm start.
+    let face = hi(sep_a, sep_b)
+    if sep_e > face + 0.01 { return edges(pa, a, ha, edge_i, pb, b, hb, edge_j, edge_n, sep_e) }
+    if sep_b > sep_a + 0.002 {
+        let t = faces(pb, b, hb, face_b, pa, a, ha, margin)
+        t.n = t.n.scale(-1.0)
+        t
+    } else {
+        faces(pa, a, ha, face_a, pb, b, hb, margin)
+    }
+}
+
+priv fn edges(pa: Vec3, a: Axes, ha: Vec3, i: u64, pb: Vec3, b: Axes, hb: Vec3, j: u64, axis: Vec3, sep: f32) -> Touch {
+    let n = if axis.dot(pb.sub(pa)) < 0.0 { axis.scale(-1.0) } else { axis }
+    // The middle of the edge of each box that lies furthest toward the other.
+    let qa = pa
+    let qb = pb
+    for k in 0..3 {
+        if k != i { qa = qa.plus(a.at(k), if a.at(k).dot(n) > 0.0 { part(ha, k) } else { 0.0 - part(ha, k) }) }
+        if k != j { qb = qb.plus(b.at(k), if b.at(k).dot(n) > 0.0 { 0.0 - part(hb, k) } else { part(hb, k) }) }
+    }
+    let u = a.at(i)
+    let v = b.at(j)
+    let w = qa.sub(qb)
+    let uv = u.dot(v)
+    let den = 1.0 - uv * uv
+    if den < 0.000001 { return Touch.none() }
+    let s = clampf((uv * v.dot(w) - u.dot(w)) / den, 0.0 - part(ha, i), part(ha, i))
+    let t = clampf((v.dot(w) - uv * u.dot(w)) / den, 0.0 - part(hb, j), part(hb, j))
+    let x = qa.plus(u, s)
+    let y = qb.plus(v, t)
+    Touch.one(n, x.add(y).scale(0.5), sep)
+}
+
+/// The face of the first box toward the second is the floor; the face of the second that looks back at it is cut to the
+/// floor's outline, and what is under or near the floor touches.
+priv fn faces(pr: Vec3, r: Axes, hr: Vec3, axis: u64, pi: Vec3, i: Axes, hi_: Vec3, margin: f32) -> Touch {
+    let n = r.at(axis)
+    if n.dot(pi.sub(pr)) < 0.0 { n = n.scale(-1.0) }
+    let j = 0u64
+    let most = -1.0
+    for k in 0..3 {
+        let c = absf(i.at(k).dot(n))
+        if c > most {
+            most = c
+            j = k
+        }
+    }
+    let back = i.at(j)
+    if back.dot(n) > 0.0 { back = back.scale(-1.0) }
+    let c = pi.plus(back, part(hi_, j))
+    let u = i.at((j + 1) % 3).scale(part(hi_, (j + 1) % 3))
+    let v = i.at((j + 2) % 3).scale(part(hi_, (j + 2) % 3))
+    let poly = Poly.of(c.add(u).add(v), c.sub(u).add(v), c.sub(u).sub(v), c.add(u).sub(v))
+    for k in 1..3 {
+        let side = r.at((axis + k) % 3)
+        let half = part(hr, (axis + k) % 3)
+        let mid = side.dot(pr)
+        poly = poly.cut(side, mid + half)
+        poly = poly.cut(side.scale(-1.0), half - mid)
+    }
+    let floor = n.dot(pr) + part(hr, axis)
+    let kept = 0u64
+    let at: [Vec3; 8] = poly.at
+    let sep: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for k in 0..poly.count {
+        let s = n.dot(poly.at[k]) - floor
+        if s > margin { continue }
+        at[kept] = poly.at[k].plus(n, s * -0.5)
+        sep[kept] = s
+        kept += 1
+    }
+    four(n, at, sep, kept)
+}
+
+/// A flat outline, cut side by side.
+@derive(Copy)
+struct Poly { at: [Vec3; 8], count: u64 }
+
+fn Poly.of(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> Poly { Poly { at: [a, b, c, d, Vec3 {}, Vec3 {}, Vec3 {}, Vec3 {}], count: 4 } }
+
+/// What is left of it where `n . x <= most`.
+fn Poly.cut(p: Poly, n: Vec3, most: f32) -> Poly {
+    let out = Poly { at: p.at, count: 0 }
+    if p.count == 0 { return out }
+    let a = p.at[p.count - 1]
+    let da = n.dot(a) - most
+    for k in 0..p.count {
+        let b = p.at[k]
+        let db = n.dot(b) - most
+        if (da <= 0.0) != (db <= 0.0) && out.count < 8 {
+            out.at[out.count] = a.plus(b.sub(a), da / (da - db))
+            out.count += 1
+        }
+        if db <= 0.0 && out.count < 8 {
+            out.at[out.count] = b
+            out.count += 1
+        }
+        a = b
+        da = db
+    }
+    out
+}
+
+/// At most four of the points: the deepest, the one furthest from it, and the two that widen the patch the most.
+priv fn four(n: Vec3, at: [Vec3; 8], sep: [f32; 8], count: u64) -> Touch {
+    let t = Touch.none()
+    t.n = n
+    if count <= 4 {
+        for k in 0..count {
+            t.at[k] = at[k]
+            t.sep[k] = sep[k]
+        }
+        t.count = count
+        return t
+    }
+    let first = 0u64
+    for k in 1..count { if sep[k] < sep[first] { first = k } }
+    let second = first
+    let far = -1.0
+    for k in 0..count {
+        let d = at[k].sub(at[first])
+        if d.dot(d) > far {
+            far = d.dot(d)
+            second = k
+        }
+    }
+    let third = first
+    let fourth = first
+    let left = 0.0
+    let right = 0.0
+    for k in 0..count {
+        let area = at[second].sub(at[first]).cross(at[k].sub(at[first])).dot(n)
+        if area > left {
+            left = area
+            third = k
+        }
+        if area < right {
+            right = area
+            fourth = k
+        }
+    }
+    t.at = [at[first], at[second], at[third], at[fourth]]
+    t.sep = [sep[first], sep[second], sep[third], sep[fourth]]
+    t.count = 2
+    if left > 0.0 { t.count = 3 }
+    if right < 0.0 {
+        t.at[t.count] = at[fourth]
+        t.sep[t.count] = sep[fourth]
+        t.count += 1
+    }
+    t
+}

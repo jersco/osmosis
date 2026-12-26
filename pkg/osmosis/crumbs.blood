@@ -1,0 +1,79 @@
+/// Chips of stone and clouds of dust. They push nothing and nothing pushes them but the ground and the air, so that
+/// hundreds cost little. A game never asks about them: they are for the eye.
+namespace osmosis
+
+@derive(Copy)
+struct Crumb {
+    at: Vec3,
+    v: Vec3,
+    turn: Quat = Quat {},
+    spin: Vec3 = Vec3 {},
+    size: f32,
+    age: f32 = 0.0,
+    life: f32,
+    dust: bool,
+    material: Material = .Stone,
+}
+
+fn Crumb.piece(c: Crumb) -> Piece {
+    // Dust spreads as it hangs; both go out over their last second.
+    let size = if c.dust { c.size * (1.0 + c.age * 0.9) } else { c.size }
+    let left = c.life - c.age
+    let fade = clampf(if c.dust { left / c.life } else { left }, 0.0, 1.0)
+    Piece { at: c.at, turn: c.turn, half: Vec3.new(size, size, size), kind: if c.dust { .Dust } else { .Chip }, material: c.material, fade }
+}
+
+/// What flies from a hit of `push` kilogram meters a second: dust, and from a hard one chips.
+priv fn puff(mut w: World, at: Vec3, push: f32) {
+    let dust = 0u32
+    let chips = 0u32
+    for c in w.crumbs { if c.dust { dust += 1 } else { chips += 1 } }
+    let clouds = std.num.min(1 + (push / 4000.0).to_u32(), 6u32)
+    for _ in 0..clouds {
+        if dust >= w.limits.dust { break }
+        dust += 1
+        let off = Vec3.new(w.dice.sway(), w.dice.sway(), w.dice.sway())
+        let v = Vec3.new(w.dice.sway() * 1.6, w.dice.sway() * 1.6, w.dice.roll() * 1.2)
+        let size = 0.14 + 0.16 * w.dice.roll()
+        let life = 2.2 + 2.6 * w.dice.roll()
+        w.crumbs.push(Crumb { at: at.plus(off, 0.3), v, size, life, dust: true })
+    }
+    let stones = std.num.min((push / 6000.0).to_u32(), 5u32)
+    for _ in 0..stones {
+        if chips >= w.limits.chips { break }
+        chips += 1
+        let off = Vec3.new(w.dice.sway(), w.dice.sway(), w.dice.sway())
+        let v = Vec3.new(w.dice.sway() * 3.5, w.dice.sway() * 3.5, 1.0 + w.dice.roll() * 3.5)
+        let spin = Vec3.new(w.dice.sway() * 9.0, w.dice.sway() * 9.0, w.dice.sway() * 9.0)
+        let size = 0.05 + 0.07 * w.dice.roll()
+        let life = 7.0 + 5.0 * w.dice.roll()
+        w.crumbs.push(Crumb { at: at.plus(off, 0.2), v, spin, size, life, dust: false })
+    }
+}
+
+priv fn drift(mut w: World) {
+    for i in 0..w.crumbs.len() {
+        let c = w.crumbs[i]
+        c.age += STEP
+        if c.dust {
+            // Thrown out, stopped by the air, then slowly down.
+            c.v = c.v.scale(1.0 - 2.4 * STEP)
+            c.v.z -= 0.35 * STEP
+        } else {
+            c.v.z -= GRAVITY * STEP
+            c.turn = spun(c.turn, c.spin, STEP)
+        }
+        c.at = c.at.plus(c.v, STEP)
+        if c.at.z < c.size {
+            c.at.z = c.size
+            if c.dust {
+                c.v.z = 0.0
+            } else {
+                c.v = Vec3.new(c.v.x * 0.6, c.v.y * 0.6, if c.v.z < -1.2 { c.v.z * -0.3 } else { 0.0 })
+                c.spin = c.spin.scale(0.5)
+            }
+        }
+        w.crumbs[i] = c
+    }
+    w.crumbs.retain { c => c.age < c.life }
+}

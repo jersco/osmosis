@@ -1,0 +1,4 @@
+/// The same run for `scripts/wasm.mjs --time`: a line on standard error after each step.
+namespace bench.ticks
+
+pub fn main() fails { std.sys.IoError } { provide { std.sys.Host } { bench.run(true)? } }

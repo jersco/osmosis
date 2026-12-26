@@ -1,0 +1,114 @@
+/// Who is near whom: the world cut into cubes, and in each a list of who reaches into it.
+///
+/// What stands stays in its lists and costs nothing until something that moves looks there.
+namespace osmosis
+
+priv const CELL: f32 = 1.1
+priv const BUCKETS: u64 = 4096
+priv const NONE: u32 = 0xFFFFFFFFu32
+/// A body that reaches into more cubes than this is kept in one list that everybody looks through.
+priv const WIDE: i32 = 64
+
+/// The cubes that a body reaches into. `x1 < x0` is none.
+@derive(Copy, Eq)
+struct Cells { x0: i32 = 0, y0: i32 = 0, z0: i32 = 0, x1: i32 = -1, y1: i32 = 0, z1: i32 = 0 }
+
+fn Cells.over(least: Vec3, most: Vec3) -> Cells {
+    Cells {
+        x0: std.f32.floor(least.x / CELL).to_i32(),
+        y0: std.f32.floor(least.y / CELL).to_i32(),
+        z0: std.f32.floor(least.z / CELL).to_i32(),
+        x1: std.f32.floor(most.x / CELL).to_i32(),
+        y1: std.f32.floor(most.y / CELL).to_i32(),
+        z1: std.f32.floor(most.z / CELL).to_i32(),
+    }
+}
+
+fn Cells.wide(c: Cells) -> bool { (c.x1 - c.x0 + 1) * (c.y1 - c.y0 + 1) * (c.z1 - c.z0 + 1) > WIDE }
+
+struct Grid {
+    heads: Vec<u32>,
+    next: Vec<u32>,
+    who: Vec<u32>,
+    free: u32,
+    wide: Vec<u32>,
+}
+
+fn Grid.new() -> Grid { Grid { heads: Vec.filled<u32>(BUCKETS, NONE), next: [], who: [], free: NONE, wide: [] } }
+
+@overflow(wrap)
+priv fn bucket(x: i32, y: i32, z: i32) -> u64 {
+    let h = x.to_u32() * 73856093u32 ^ y.to_u32() * 19349663u32 ^ z.to_u32() * 83492791u32
+    h.to_u64() % BUCKETS
+}
+
+fn Grid.put(mut g: Grid, who: u32, c: Cells) {
+    if c.wide() {
+        g.wide.push(who)
+        return
+    }
+    for z in c.z0..=c.z1 {
+        for y in c.y0..=c.y1 {
+            for x in c.x0..=c.x1 {
+                let b = bucket(x, y, z)
+                let e = g.free
+                if e == NONE {
+                    g.who.push(who)
+                    g.next.push(g.heads[b])
+                    g.heads[b] = (g.who.len() - 1).to_u32()
+                } else {
+                    g.free = g.next[e.to_u64()]
+                    g.who[e.to_u64()] = who
+                    g.next[e.to_u64()] = g.heads[b]
+                    g.heads[b] = e
+                }
+            }
+        }
+    }
+}
+
+/// Takes `who` out of the lists of `c`, one entry for each cube, as `put` made them.
+fn Grid.take(mut g: Grid, who: u32, c: Cells) {
+    if c.x1 < c.x0 { return }
+    if c.wide() {
+        g.wide.retain { w => w != who }
+        return
+    }
+    for z in c.z0..=c.z1 {
+        for y in c.y0..=c.y1 {
+            for x in c.x0..=c.x1 {
+                let b = bucket(x, y, z)
+                let before = NONE
+                let e = g.heads[b]
+                while e != NONE {
+                    let i = e.to_u64()
+                    if g.who[i] == who {
+                        if before == NONE { g.heads[b] = g.next[i] } else { g.next[before.to_u64()] = g.next[i] }
+                        g.next[i] = g.free
+                        g.free = e
+                        break
+                    }
+                    before = e
+                    e = g.next[i]
+                }
+            }
+        }
+    }
+}
+
+/// Writes into `found` who reaches into the cubes of `c`, some of them more than once.
+fn Grid.near(g: Grid, c: Cells, mut found: Vec<u32>) {
+    found.clear()
+    for w in g.wide { found.push(w) }
+    for z in c.z0..=c.z1 {
+        for y in c.y0..=c.y1 {
+            for x in c.x0..=c.x1 {
+                let e = g.heads[bucket(x, y, z)]
+                while e != NONE {
+                    found.push(g.who[e.to_u64()])
+                    e = g.next[e.to_u64()]
+                }
+            }
+        }
+    }
+}

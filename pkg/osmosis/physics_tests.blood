@@ -1,0 +1,175 @@
+/// What would be bad physics: a pile that creeps, one that gains speed from nowhere, bodies inside one another, a fast
+/// stone behind the wall it should have hit, a world that is not the same twice.
+namespace osmosis
+
+/// Steps `w` for `seconds`, one frame a step.
+priv fn run(mut w: World, seconds: f32) {
+    let steps = (seconds / STEP).to_u64()
+    for _ in 0..steps { let _ = w.advance(STEP) }
+}
+
+priv fn cube(mut w: World, x: f32, y: f32, z: f32, size: f32) -> u64 { w.block(Vec3.new(x, y, z), Vec3.new(size, size, size), .Stone) }
+
+/// The energy of what moves or could: motion and height.
+priv fn energy(w: World) -> f64 {
+    let sum = 0.0f64
+    for b in w.bodies {
+        if b.state == .Anchored { continue }
+        let spin = Axes.of(b.turn).in(b.w)
+        let turning = spin.x * spin.x / b.spin.x + spin.y * spin.y / b.spin.y + spin.z * spin.z / b.spin.z
+        sum += (b.mass * (GRAVITY * b.at.z + 0.5 * b.v.dot(b.v)) + 0.5 * turning).to_f64()
+    }
+    sum
+}
+
+/// How far the worst pair was inside each other at the start of the last step.
+priv fn deepest(w: World) -> f32 {
+    let worst = 0.0
+    for c in w.contacts {
+        for i in 0..c.count { worst = hi(worst, 0.0 - c.p[i].sep) }
+    }
+    worst
+}
+
+/// How far any two bodies reach into one another now, whether or not the solver is looking at them.
+priv fn overlap(w: World) -> f32 {
+    let worst = 0.0
+    for i in 1..w.bodies.len() {
+        let t = grounded(w.bodies[i], 0.0)
+        for k in 0..t.count { worst = hi(worst, 0.0 - t.sep[k]) }
+        for j in (i + 1)..w.bodies.len() {
+            let u = touching(w.bodies[i], w.bodies[j], 0.0)
+            for k in 0..u.count { worst = hi(worst, 0.0 - u.sep[k]) }
+        }
+    }
+    worst
+}
+
+/// A heap of blocks of several sizes, a little turned, dropped on one another.
+priv fn heap(seed: u64) -> World {
+    let w = World.new(seed)
+    let dice = Dice { at: seed }
+    for i in 0..40u64 {
+        let size = Vec3.new(0.3 + 0.5 * dice.roll(), 0.3 + 0.4 * dice.roll(), 0.3 + 0.3 * dice.roll())
+        // Four columns, so that no two begin inside one another.
+        let at = Vec3.new(if i % 2 == 0 { -0.55 } else { 0.55 } + dice.sway() * 0.05, if i / 2 % 2 == 0 { -0.55 } else { 0.55 } + dice.sway() * 0.05, 1.0 + (i / 4).to_f32() * 1.1)
+        let n = w.block(at, size, .Stone)
+        w.bodies[n + 1].turn = Quat { x: dice.sway() * 0.2, y: dice.sway() * 0.2, z: dice.sway(), w: 1.0 }.unit()
+        w.bodies[n + 1].was_turn = w.bodies[n + 1].turn
+    }
+    w
+}
+
+test "a block that is dropped lies on the ground and the world is then at rest" {
+    let w = World.new(1)
+    let n = cube(mut w, 0.0, 0.0, 3.0, 1.0)
+    // Long enough for the dust of its landing to be gone.
+    run(mut w, 6.0)
+    let p = w.pieces()[n]
+    assert absf(p.at.z - 0.5) < 0.01
+    assert absf(p.at.x) < 0.01
+    assert w.settled()
+}
+
+test "a world at rest takes no step and changes nothing" {
+    let w = World.new(1)
+    let _ = cube(mut w, 0.0, 0.0, 0.5, 1.0)
+    let _ = w.wall(Vec3.new(-5.0, 3.0, 0.0), Vec3.new(5.0, 3.0, 0.0), 2.0, .Stone)
+    run(mut w, 2.0)
+    let before = w.fingerprint()
+    assert w.settled()
+    assert w.advance(0.5) == 0
+    assert w.fingerprint() == before
+}
+
+test "a stack of ten still stands after a minute, awake all the time" {
+    let w = World.new(1)
+    let top = 0u64
+    for i in 0..10u64 { top = cube(mut w, 0.0, 0.0, 0.5 + i.to_f32(), 1.0) }
+    for _ in 0..3600 {
+        let _ = w.advance(STEP)
+        // Nothing may come to rest, or the solver would not be asked to hold it.
+        for i in 1..w.bodies.len() {
+            w.bodies[i].slow = 0
+            loosen(mut w, i)
+        }
+    }
+    let p = w.pieces()[top]
+    assert absf(p.at.x) < 0.05 && absf(p.at.y) < 0.05
+    assert absf(p.at.z - 9.5) < 0.05
+}
+
+test "a heap gains no energy and nothing sinks into anything" (seed: u64) {
+    let w = heap(seed)
+    let start = energy(w)
+    let last = start
+    for _ in 0..600 {
+        step(mut w)
+        let now = energy(w)
+        // The springs that push overlapping bodies apart give a little back in a crash: never one part in 250 in a step.
+        assert now <= last + start * 0.004
+        last = now
+        // And for a step or two of a crash at 14 meters a second they are some way into each other.
+        assert deepest(w) < 0.2
+    }
+    assert last < start * 0.3
+    assert w.settled()
+    assert overlap(w) < 0.03
+}
+
+test "a fast stone never passes a thin wall" (seed: u64) {
+    let dice = Dice { at: seed }
+    for _ in 0..8 {
+        let w = World.new(seed)
+        let _ = w.rock(Vec3.new(0.0, 0.0, 2.0), Vec3.new(6.0, 0.2, 4.0))
+        let speed = 30.0 + 90.0 * dice.roll()
+        let ball = w.ball(Vec3.new(dice.sway() * 2.0, -4.0 - 2.0 * dice.roll(), 1.0 + 2.0 * dice.roll()), 0.15, .Stone, Vec3.new(dice.sway() * 3.0, speed, 0.0))
+        let block = w.block(Vec3.new(dice.sway() * 2.0, 4.0, 2.0), Vec3.new(0.3, 0.3, 0.3), .Stone)
+        w.bodies[block + 1].v = Vec3.new(0.0, 0.0 - speed, 3.0)
+        for _ in 0..60 {
+            step(mut w)
+            assert w.bodies[ball + 1].at.y < 0.0
+            assert w.bodies[block + 1].at.y > 0.0
+        }
+    }
+}
+
+test "the same seed makes the same world, at any frame rate" {
+    let a = heap(9)
+    let b = heap(9)
+    a.blast(Vec3.new(0.0, 0.0, 1.0), 4.0, out: 6.0)
+    b.blast(Vec3.new(0.0, 0.0, 1.0), 4.0, out: 6.0)
+    for _ in 0..240 { let _ = a.advance(STEP) }
+    for _ in 0..80 { let _ = b.advance(STEP * 3.0) }
+    assert a.fingerprint() == b.fingerprint()
+}
+
+/// The same scene on every machine gives this number. When the engine changes what it computes, write the new one here.
+test "a heap ends the same on every machine" {
+    let w = heap(3)
+    w.blast(Vec3.new(0.0, 0.0, 1.0), 4.0, out: 6.0)
+    for _ in 0..300 { step(mut w) }
+    assert w.fingerprint() == 8535677609641449425u64
+}
+
+test "a slow frame takes no more steps than the limit, and the world does not jump" {
+    let w = heap(2)
+    assert w.advance(10.0) == 3
+    w.limits.steps = 1
+    assert w.advance(10.0) == 1
+    assert w.advance(0.0) == 0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn steps_without_memory(mut w: World, n: u64) { for _ in 0..n { let _ = w.advance(STEP) } }
+
+test "a step makes no memory" {
+    let w = heap(5)
+    let _ = w.wall(Vec3.new(-4.0, 2.0, 0.0), Vec3.new(4.0, 2.0, 0.0), 3.0, .Stone)
+    let _ = w.ball(Vec3.new(0.0, 8.0, 1.0), 0.6, .Stone, Vec3.new(0.0, -20.0, 2.0))
+    run(mut w, 0.2)
+    let before = w.fingerprint()
+    steps_without_memory(mut w, 200)
+    // Or the promise would hold only because nothing was done.
+    assert w.fingerprint() != before
+}

@@ -1,0 +1,151 @@
+/// The little vector math that the engine stands on.
+///
+/// Every machine must get the same bits, so it uses only `+ - * /` and the square root, which the number standard
+/// rounds one way everywhere. No sine, no fused multiply and add, and none of `std`'s `min` and `max`, which may
+/// pick differently between -0.0 and 0.0 from one processor to another.
+namespace osmosis
+
+/// A place, a speed or a push, in meters: x and y along the ground, z up.
+@derive(Copy, Eq)
+pub struct Vec3 { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+
+pub fn Vec3.new(x: f32, y: f32, z: f32) -> Vec3 { Vec3 { x, y, z } }
+pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 { Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 { Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn Vec3.scale(a: Vec3, s: f32) -> Vec3 { Vec3 { x: a.x * s, y: a.y * s, z: a.z * s } }
+/// `a + b * s`.
+pub fn Vec3.plus(a: Vec3, b: Vec3, s: f32) -> Vec3 { Vec3 { x: a.x + b.x * s, y: a.y + b.y * s, z: a.z + b.z * s } }
+pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+pub fn Vec3.length(a: Vec3) -> f32 { a.dot(a).sqrt() }
+/// One meter long, the same way. Zero stays zero.
+pub fn Vec3.unit(a: Vec3) -> Vec3 {
+    let l = a.length()
+    if l > 0.000001 { a.scale(1.0 / l) } else { Vec3 {} }
+}
+
+/// Two directions at right angles to the unit vector `n` and to each other.
+priv fn across(n: Vec3) -> (Vec3, Vec3) {
+    let t = if absf(n.x) < 0.6 { Vec3.new(1.0, 0.0, 0.0) } else { Vec3.new(0.0, 1.0, 0.0) }
+    let a = n.cross(t).unit()
+    (a, n.cross(a))
+}
+
+priv fn lo(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+priv fn hi(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+priv fn absf(a: f32) -> f32 { if a < 0.0 { 0.0 - a } else { a } }
+priv fn clampf(x: f32, least: f32, most: f32) -> f32 { if x < least { least } else if x > most { most } else { x } }
+
+/// How a body is turned, as a unit quaternion.
+@derive(Copy, Eq)
+pub struct Quat { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0, pub w: f32 = 1.0 }
+
+/// Turned about the upright so that the body's x axis looks along `along`, whose z is ignored.
+pub fn Quat.facing(along: Vec3) -> Quat {
+    let l = (along.x * along.x + along.y * along.y).sqrt()
+    if l < 0.000001 { return Quat {} }
+    // The half angle from the cosine alone, so that no sine of the machine's library is needed.
+    let cos = along.x / l
+    let c = hi(0.0, (1.0 + cos) * 0.5).sqrt()
+    let s = hi(0.0, (1.0 - cos) * 0.5).sqrt()
+    Quat { z: if along.y < 0.0 { 0.0 - s } else { s }, w: c }
+}
+
+/// `b`, then `a`.
+pub fn Quat.times(a: Quat, b: Quat) -> Quat {
+    Quat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    }
+}
+
+pub fn Quat.unit(q: Quat) -> Quat {
+    let s = 1.0 / (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
+    Quat { x: q.x * s, y: q.y * s, z: q.z * s, w: q.w * s }
+}
+
+pub fn Quat.turn(q: Quat, v: Vec3) -> Vec3 {
+    let u = Vec3.new(q.x, q.y, q.z)
+    let t = u.cross(v).scale(2.0)
+    v.plus(t, q.w).add(u.cross(t))
+}
+
+/// `q` after turning at `w` radians a second for `h` seconds, for small `h`.
+priv fn spun(q: Quat, w: Vec3, h: f32) -> Quat {
+    let d = Quat { x: w.x * h * 0.5, y: w.y * h * 0.5, z: w.z * h * 0.5, w: 0.0 }.times(q)
+    Quat { x: q.x + d.x, y: q.y + d.y, z: q.z + d.z, w: q.w + d.w }.unit()
+}
+
+/// The three axes of a turned body.
+@derive(Copy)
+struct Axes { x: Vec3, y: Vec3, z: Vec3 }
+
+fn Axes.of(q: Quat) -> Axes {
+    let xx = q.x * q.x
+    let yy = q.y * q.y
+    let zz = q.z * q.z
+    let xy = q.x * q.y
+    let xz = q.x * q.z
+    let yz = q.y * q.z
+    let wx = q.w * q.x
+    let wy = q.w * q.y
+    let wz = q.w * q.z
+    Axes {
+        x: Vec3 { x: 1.0 - 2.0 * (yy + zz), y: 2.0 * (xy + wz), z: 2.0 * (xz - wy) },
+        y: Vec3 { x: 2.0 * (xy - wz), y: 1.0 - 2.0 * (xx + zz), z: 2.0 * (yz + wx) },
+        z: Vec3 { x: 2.0 * (xz + wy), y: 2.0 * (yz - wx), z: 1.0 - 2.0 * (xx + yy) },
+    }
+}
+
+fn Axes.at(a: Axes, i: u64) -> Vec3 { if i == 0 { a.x } else if i == 1 { a.y } else { a.z } }
+/// From the body's frame to the world's.
+fn Axes.out(a: Axes, v: Vec3) -> Vec3 { a.x.scale(v.x).plus(a.y, v.y).plus(a.z, v.z) }
+/// From the world's frame to the body's.
+fn Axes.in(a: Axes, v: Vec3) -> Vec3 { Vec3 { x: a.x.dot(v), y: a.y.dot(v), z: a.z.dot(v) } }
+
+priv fn part(v: Vec3, i: u64) -> f32 { if i == 0 { v.x } else if i == 1 { v.y } else { v.z } }
+
+/// A symmetric 3 by 3 matrix: an inverse inertia in the world's frame.
+@derive(Copy)
+struct Sym3 { xx: f32 = 0.0, yy: f32 = 0.0, zz: f32 = 0.0, xy: f32 = 0.0, xz: f32 = 0.0, yz: f32 = 0.0 }
+
+fn Sym3.mul(m: Sym3, v: Vec3) -> Vec3 {
+    Vec3 { x: m.xx * v.x + m.xy * v.y + m.xz * v.z, y: m.xy * v.x + m.yy * v.y + m.yz * v.z, z: m.xz * v.x + m.yz * v.y + m.zz * v.z }
+}
+
+/// `R diag(d) R^T`.
+fn Sym3.turned(a: Axes, d: Vec3) -> Sym3 {
+    let px = a.x.scale(d.x)
+    let py = a.y.scale(d.y)
+    let pz = a.z.scale(d.z)
+    Sym3 {
+        xx: px.x * a.x.x + py.x * a.y.x + pz.x * a.z.x,
+        yy: px.y * a.x.y + py.y * a.y.y + pz.y * a.z.y,
+        zz: px.z * a.x.z + py.z * a.y.z + pz.z * a.z.z,
+        xy: px.x * a.x.y + py.x * a.y.y + pz.x * a.z.y,
+        xz: px.x * a.x.z + py.x * a.y.z + pz.x * a.z.z,
+        yz: px.y * a.x.z + py.y * a.y.z + pz.y * a.z.z,
+    }
+}
+
+/// Own numbers from a seed, so that a world falls the same way every time.
+@derive(Copy)
+struct Dice { at: u64 }
+
+/// The next number from 0 up to 1.
+@overflow(wrap)
+fn Dice.roll(mut d: Dice) -> f32 {
+    d.at = d.at + 0x9E3779B97F4A7C15u64
+    let z = d.at
+    z = (z ^ (z >> 30u32)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27u32)) * 0x94D049BB133111EBu64
+    z = z ^ (z >> 31u32)
+    (z >> 40u32).to_u32().to_f32() / 16777216.0
+}
+
+/// A number from -1 to 1.
+fn Dice.sway(mut d: Dice) -> f32 { d.roll() * 2.0 - 1.0 }

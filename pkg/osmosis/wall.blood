@@ -1,0 +1,239 @@
+/// Walls: blocks in courses that hold one another, and how they come apart.
+///
+/// There are no joints for the solver to work at. A block in a wall simply stands (and costs nothing) as long as it has
+/// its mortar and a way down to the ground. A hit harder than the mortar knocks it out; then whatever has no way down
+/// any more falls after it.
+namespace osmosis
+
+priv const NO_BLOCK: u64 = 0xFFFFFFFFu64
+/// The joint between two blocks of a course. Blocks that fit without one wedge into a flat arch when what is under
+/// them goes, and hang there.
+priv const JOINT: f32 = 0.02
+/// A block, along the wall, up and across.
+priv const LONG: f32 = 1.0
+priv const HIGH: f32 = 0.5
+priv const THICK: f32 = 0.5
+priv const UNHELD: u32 = 1000
+
+/// How a block hangs in its wall. The bonds stay when a block falls for want of support, so that the blocks of one
+/// fallen chunk can still be told from those that were knocked out one by one.
+@derive(Copy)
+struct Bond {
+    body: u64,
+    /// The one or two blocks under it, and how much of it lies on each.
+    under: [u64; 2],
+    share: [f32; 2],
+    left: u64,
+    right: u64,
+    /// Knocked out by a hit: its mortar is gone.
+    struck: bool = false,
+}
+
+/// The blocks of one wall, lowest course first and along each course.
+struct Wall {
+    blocks: Vec<Bond>,
+    overhang: u32,
+}
+
+/// A wall on the ground from `from` to `to` (their heights are not looked at), of blocks about a meter long and half a
+/// meter high, laid so that each rests on two, up to `height`. Says which pieces the blocks are: the first and how many.
+pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Material) -> (u64, u64) {
+    let line = Vec3.new(to.x - from.x, to.y - from.y, 0.0)
+    let length = line.length()
+    let along = line.unit()
+    let across = std.num.max(std.f32.round(length / LONG).to_u64(), 1u64)
+    let long = length / across.to_f32()
+    let courses = std.num.max(std.f32.round(height / HIGH).to_u64(), 1u64)
+    let turn = Quat.facing(along)
+    let first = w.bodies.len()
+    let wall = Wall { blocks: [], overhang: material.stuff().overhang }
+    room(mut w, courses * (across + 1))
+    let below = 0u64
+    let below_count = 0u64
+    for r in 0..courses {
+        // Every other course begins and ends with half a block.
+        let shifted = r % 2 == 1
+        let count = if shifted { across + 1 } else { across }
+        let start = wall.blocks.len()
+        for k in 0..count {
+            let s0 = hi(0.0, (k.to_f32() - if shifted { 0.5 } else { 0.0 }) * long)
+            let s1 = lo(length, (k.to_f32() + if shifted { 0.5 } else { 1.0 }) * long)
+            let mid = from.plus(along, (s0 + s1) * 0.5)
+            let half = Vec3.new((s1 - s0 - JOINT) * 0.5, THICK * 0.5, HIGH * 0.5)
+            let block = Body.solid(Vec3.new(mid.x, mid.y, (r.to_f32() + 0.5) * HIGH), half, false, material, .Held)
+            block.turn = turn
+            block.was_turn = turn
+            let body = add_body(mut w, block) + 1
+            let bond = Bond {
+                body,
+                under: [NO_BLOCK, NO_BLOCK],
+                share: [0.0, 0.0],
+                left: if k > 0 { start + k - 1 } else { NO_BLOCK },
+                right: if k + 1 < count { start + k + 1 } else { NO_BLOCK },
+            }
+            // What it lies on: the blocks of the course below that its length reaches over.
+            let found = 0u64
+            for j in 0..below_count {
+                let o = w.bodies[wall.blocks[below + j].body]
+                let mo = o.at.sub(from).dot(along)
+                let over = lo(s1, mo + o.half.x) - hi(s0, mo - o.half.x)
+                if over > 0.05 && found < 2 {
+                    bond.under[found] = below + j
+                    bond.share[found] = over / (s1 - s0)
+                    found += 1
+                }
+            }
+            wall.blocks.push(bond)
+        }
+        below = start
+        below_count = count
+    }
+    let pieces = w.bodies.len() - first
+    w.walls.push(wall)
+    (first - 1, pieces)
+}
+
+/// Frees every block that has lost its way to the ground.
+priv fn settle_walls(mut w: World) {
+    for n in 0..w.walls.len() {
+        let count = w.walls[n].blocks.len()
+        // How far each block's weight must be carried sideways to reach the ground; course by course from the bottom.
+        w.hang.clear()
+        for _ in 0..count { w.hang.push(UNHELD) }
+        let start = 0u64
+        while start < count {
+            let end = start + 1
+            while end < count && w.walls[n].blocks[end].left != NO_BLOCK { end += 1 }
+            for k in start..end {
+                let bond = w.walls[n].blocks[k]
+                if w.bodies[bond.body].state != .Held { continue }
+                if bond.under[0] == NO_BLOCK {
+                    w.hang[k] = 0
+                    continue
+                }
+                let cover = 0.0
+                let most = 0u32
+                let least = UNHELD
+                for u in 0..2 {
+                    let under = bond.under[u]
+                    if under == NO_BLOCK || w.hang[under] >= UNHELD { continue }
+                    cover += bond.share[u]
+                    most = std.num.max(most, w.hang[under])
+                    least = std.num.min(least, w.hang[under])
+                }
+                if cover > 0.75 { w.hang[k] = most } else if cover > 0.2 { w.hang[k] = least + 1 }
+            }
+            // A neighbor in the same course holds it too, but that is hanging: it costs two.
+            for k in (start + 1)..end { w.hang[k] = std.num.min(w.hang[k], w.sideways(n, k, k - 1)) }
+            loop (k: u64 = end - 1) {
+                if k == start { break }
+                w.hang[k - 1] = std.num.min(w.hang[k - 1], w.sideways(n, k - 1, k))
+                continue(k - 1)
+            }
+            let overhang = w.walls[n].overhang
+            for k in start..end {
+                if w.hang[k] <= overhang { continue }
+                w.hang[k] = UNHELD
+                let body = w.walls[n].blocks[k].body
+                if w.bodies[body].state == .Held { free_body(mut w, body) }
+            }
+            start = end
+        }
+    }
+}
+
+priv fn World.sideways(w: World, n: u64, k: u64, side: u64) -> u32 {
+    if w.bodies[w.walls[n].blocks[k].body].state != .Held { return UNHELD }
+    if w.bodies[w.walls[n].blocks[side].body].state != .Held { return UNHELD }
+    w.hang[side] + 2
+}
+
+/// Knocks out what this step's hits are hard enough for: a moving body against a block in a wall, or against one that
+/// lies still.
+priv fn strikes(mut w: World) {
+    let knocked = false
+    for k in 0..w.contacts.len() {
+        let c = w.contacts[k]
+        let x = w.bodies[c.a]
+        let y = w.bodies[c.b]
+        let first = x.state == .Moving
+        if first == (y.state == .Moving) { continue }
+        let mover = if first { x } else { y }
+        let stood = if first { c.b } else { c.a }
+        let other = if first { y } else { x }
+        if other.state == .Anchored && c.a != GROUND { continue }
+        // Toward the one that stands.
+        let dir = if first { c.n } else { c.n.scale(-1.0) }
+        let fast = 0.0
+        let at = c.n
+        for i in 0..c.count {
+            let p = if first { c.p[i].ra } else { c.p[i].rb }
+            let v = mover.v.add(mover.w.cross(p)).dot(dir)
+            // Only what would get there within this step.
+            if v > fast && c.p[i].sep <= v * STEP + 0.005 {
+                fast = v
+                at = mover.at.add(p)
+            }
+        }
+        if fast <= 0.0 { continue }
+        let push = mover.mass * fast
+        // Dust where something comes down hard.
+        if fast > 3.5 && mover.floor == false && c.p[0].push == 0.0 { puff(mut w, at, push * 0.25) }
+        if other.state == .Held && push > other.stuff.mortar {
+            knock(mut w, stood)
+            puff(mut w, at, push)
+            knocked = true
+        } else if other.state == .Resting && push > other.mass * 0.4 {
+            free_body(mut w, stood)
+        }
+    }
+    if knocked { settle_walls(mut w) }
+}
+
+/// A block loses its mortar and is free.
+priv fn knock(mut w: World, body: u64) {
+    if w.bodies[body].state != .Held { return }
+    for n in 0..w.walls.len() {
+        for k in 0..w.walls[n].blocks.len() {
+            if w.walls[n].blocks[k].body == body { w.walls[n].blocks[k].struck = true }
+        }
+    }
+    free_body(mut w, body)
+}
+
+/// How hard a blast throws.
+@derive(Copy, Eq)
+pub struct Push {
+    /// The speed away from the middle of the blast, in meters a second, for what is right at it.
+    pub out: f32 = 5.0,
+    /// A speed that everything it frees gets as well. This is how a game says on which side the rubble should lie.
+    pub toward: Vec3 = Vec3 {},
+}
+
+/// The rules say that it breaks here, this hard: everything within `reach` meters of `at` comes loose and is thrown, the
+/// more the nearer it is. What stood above falls.
+pub fn World.blast(mut w: World, at: Vec3, reach: f32, push: Push) {
+    if reach <= 0.0 { return }
+    for i in 1..w.bodies.len() {
+        let b = w.bodies[i]
+        if b.state == .Anchored { continue }
+        let far = b.at.sub(at)
+        let size = lo(b.half.x, lo(b.half.y, b.half.z))
+        let d = hi(0.0, far.length() - size)
+        if d >= reach { continue }
+        let k = 1.0 - d / reach
+        if b.state == .Held { knock(mut w, i) } else { free_body(mut w, i) }
+        let out = far.unit().add(Vec3.new(0.0, 0.0, 0.35)).scale(push.out * k)
+        w.bodies[i].v = w.bodies[i].v.add(out).plus(push.toward, 0.4 + 0.6 * k)
+        let spin = Vec3.new(w.dice.sway(), w.dice.sway(), w.dice.sway())
+        w.bodies[i].w = w.bodies[i].w.plus(spin, 3.0 * k)
+    }
+    settle_walls(mut w)
+    // What fell only because its support went has not moved yet: it leans the chosen way too.
+    for i in 1..w.bodies.len() {
+        let b = w.bodies[i]
+        if b.state == .Moving && b.v.dot(b.v) == 0.0 { w.bodies[i].v = push.toward.scale(0.5) }
+    }
+    puff(mut w, at, reach * 6000.0)
+    w.stale = true
+}

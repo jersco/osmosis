@@ -1,0 +1,129 @@
+/// What a body is made of, and what the engine knows of each one.
+namespace osmosis
+
+/// What a material does. Weights and speeds are in kilograms and meters.
+@derive(Copy, Eq)
+pub struct Stuff {
+    /// Kilograms in a cubic meter.
+    pub density: f32 = 2500.0,
+    /// How hard it is to slide on, from 0.
+    pub grip: f32 = 0.7,
+    /// How much of its speed a hit gives back, from 0 to 1.
+    pub bounce: f32 = 0.05,
+    /// The push (kilograms times meters a second) that one hit needs to knock a block out of its wall.
+    pub mortar: f32 = 3000.0,
+    /// How far a wall of it may hang over a gap: 2 is one block held only by its neighbor.
+    pub overhang: u32 = 2,
+}
+
+@derive(Copy, Eq)
+pub enum Material {
+    Stone,
+    Wood,
+    /// Your own numbers.
+    Own(Stuff),
+}
+
+pub fn Material.stuff(m: Material) -> Stuff {
+    match m {
+        .Stone => Stuff {},
+        .Wood => Stuff { density: 600.0, grip: 0.5, bounce: 0.2, mortar: 1800.0, overhang: 4 },
+        .Own(s) => s,
+    }
+}
+
+/// What a piece is, for whoever draws it.
+@derive(Copy, Eq)
+pub enum Kind {
+    Block,
+    Ball,
+    /// A small stone that broke off. It only falls and rolls on the ground.
+    Chip,
+    Dust,
+}
+
+/// One thing to draw.
+@derive(Copy, Eq)
+pub struct Piece {
+    /// Its middle, smoothed between two steps.
+    pub at: Vec3,
+    pub turn: Quat,
+    /// Half its size along its own axes. A ball and dust have their radius in all three.
+    pub half: Vec3,
+    pub kind: Kind,
+    pub material: Material,
+    /// 1 until a chip or a cloud of dust begins to go, then down to 0.
+    pub fade: f32,
+}
+
+/// Whether a body moves, and if not, what would make it.
+@derive(Copy, Eq)
+enum State {
+    /// Never moves: the ground, a rock.
+    Anchored,
+    /// A block in a wall. It stands until a hit is harder than its mortar or it loses its way down to the ground.
+    Held,
+    /// Came to rest on something that stands. It is as good as fixed until something hits it or what it lies on goes.
+    Resting,
+    Moving,
+}
+
+@derive(Copy)
+struct Body {
+    at: Vec3,
+    turn: Quat = Quat {},
+    v: Vec3 = Vec3 {},
+    w: Vec3 = Vec3 {},
+    /// How far it has moved and turned in the step that is being worked out.
+    dp: Vec3 = Vec3 {},
+    dq: Quat = Quat {},
+    half: Vec3,
+    round: bool = false,
+    state: State,
+    stuff: Stuff = Stuff {},
+    material: Material = .Stone,
+    mass: f32 = 0.0,
+    /// One over the inertia about each of its own axes.
+    spin: Vec3 = Vec3 {},
+    /// What the solver pushes against: zero unless it moves.
+    inv_mass: f32 = 0.0,
+    inv_inertia: Sym3 = Sym3 {},
+    was_at: Vec3 = Vec3 {},
+    was_turn: Quat = Quat {},
+    /// Steps in a row in which it barely moved.
+    slow: u32 = 0,
+    /// Something that stands held it up in this step.
+    floor: bool = false,
+    /// The least and the most of where it is held up from, sideways from its middle.
+    under_low: Vec3 = Vec3 {},
+    under_high: Vec3 = Vec3 {},
+    cells: Cells = Cells {},
+}
+
+/// How far the body's furthest point may get in one step.
+fn Body.sweep(b: Body) -> f32 { (b.v.length() + b.w.length() * b.half.length()) * STEP }
+
+/// Half of the box that holds the body however it is turned.
+fn Body.reach(b: Body) -> Vec3 {
+    if b.round { return b.half }
+    let a = Axes.of(b.turn)
+    Vec3 {
+        x: absf(a.x.x) * b.half.x + absf(a.y.x) * b.half.y + absf(a.z.x) * b.half.z,
+        y: absf(a.x.y) * b.half.x + absf(a.y.y) * b.half.y + absf(a.z.y) * b.half.z,
+        z: absf(a.x.z) * b.half.x + absf(a.y.z) * b.half.y + absf(a.z.z) * b.half.z,
+    }
+}
+
+fn Body.solid(at: Vec3, half: Vec3, round: bool, material: Material, state: State) -> Body {
+    let stuff = material.stuff()
+    let volume = if round { 4.18879 * half.x * half.x * half.x } else { 8.0 * half.x * half.y * half.z }
+    let mass = stuff.density * volume
+    let spin = if round {
+        let i = 1.0 / (0.4 * mass * half.x * half.x)
+        Vec3.new(i, i, i)
+    } else {
+        let k = mass / 3.0
+        Vec3.new(1.0 / (k * (half.y * half.y + half.z * half.z)), 1.0 / (k * (half.x * half.x + half.z * half.z)), 1.0 / (k * (half.x * half.x + half.y * half.y)))
+    }
+    Body { at, half, round, state, stuff, material, mass, spin, was_at: at }
+}

@@ -1,0 +1,408 @@
+/// The world: what is in it, and the calls of a game.
+///
+/// The ground is flat at height zero. x and y lie along it, z is up, and everything is in meters, kilograms and seconds.
+namespace osmosis
+
+/// One step of the world's time.
+pub const STEP: f32 = 0.016666668
+priv const GROUND: u64 = 0
+/// What is left of the length of a block that has left its wall.
+priv const OVER: f32 = 0.005
+/// Further than any point of a body is from its middle.
+priv const FAR: f32 = 1000000.0
+priv const CRUMBLED: f32 = 0.9
+
+/// What a slow phone may leave out. They are counts, not times, so the world needs no clock. Lower them in this order:
+/// `dust`, then `chips`, then `steps` (the world then runs slower than the clock, and nothing jumps). Blocks are never
+/// left out.
+@derive(Copy, Eq)
+pub struct Limits {
+    /// The most steps that one `advance` takes.
+    pub steps: u32 = 3,
+    pub dust: u32 = 160,
+    pub chips: u32 = 60,
+}
+
+pub struct World {
+    pub limits: Limits,
+    priv bodies: Vec<Body>,
+    priv walls: Vec<Wall>,
+    priv grid: Grid,
+    priv contacts: Vec<Contact>,
+    priv before: Vec<Contact>,
+    priv keys: Vec<u64>,
+    priv found: Vec<u32>,
+    priv seen: Vec<u32>,
+    priv look: u32,
+    priv waking: Vec<u64>,
+    /// How far each block of a wall hangs out, while it is being worked out.
+    priv hang: Vec<u32>,
+    priv crumbs: Vec<Crumb>,
+    priv dice: Dice,
+    priv ahead: f32,
+    priv pieces: Vec<Piece>,
+    priv stale: bool,
+}
+
+/// An empty world. The seed decides how dust and broken stones fly; the same seed and the same calls make the same
+/// world on every machine.
+pub fn World.new(seed: u64) -> World {
+    let ground = Body { at: Vec3.new(0.0, 0.0, -1.0), half: Vec3 {}, state: .Anchored }
+    let w = World {
+        limits: Limits {},
+        bodies: [],
+        walls: [],
+        grid: Grid.new(),
+        contacts: [],
+        before: [],
+        keys: [],
+        found: [],
+        seen: [],
+        look: 0,
+        waking: [],
+        hang: [],
+        crumbs: [],
+        dice: Dice { at: seed },
+        ahead: 0.0,
+        pieces: [],
+        stale: false,
+    }
+    w.bodies.push(ground)
+    w.seen.push(0)
+    w
+}
+
+/// Room for `bodies` more, so that no step has to make any.
+priv fn room(mut w: World, bodies: u64) {
+    let all = w.bodies.len() + bodies
+    w.contacts.reserve(all * 8)
+    w.before.reserve(all * 8)
+    w.keys.reserve(all * 8)
+    w.found.reserve(all * 16)
+    w.waking.reserve(all)
+    w.hang.reserve(all)
+    w.grid.who.reserve(all * 32)
+    w.grid.next.reserve(all * 32)
+    w.pieces.reserve(all + w.limits.dust.to_u64() + w.limits.chips.to_u64())
+    w.crumbs.reserve(w.limits.dust.to_u64() + w.limits.chips.to_u64())
+}
+
+priv fn add_body(mut w: World, b: Body) -> u64 {
+    let i = w.bodies.len()
+    w.bodies.push(b)
+    w.seen.push(0)
+    w.place(i, 0.0)
+    w.stale = true
+    i - 1
+}
+
+/// A block that is free to move, `size` meters along x, y and z, its middle at `at`. Says which piece it is.
+pub fn World.block(mut w: World, at: Vec3, size: Vec3, material: Material) -> u64 {
+    room(mut w, 1)
+    add_body(mut w, Body.solid(at, size.scale(0.5), false, material, .Moving))
+}
+
+/// A block that never moves: a rock, a floor.
+pub fn World.rock(mut w: World, at: Vec3, size: Vec3) -> u64 {
+    room(mut w, 1)
+    add_body(mut w, Body.solid(at, size.scale(0.5), false, .Stone, .Anchored))
+}
+
+/// A ball with the speed it was thrown at, in meters a second.
+pub fn World.ball(mut w: World, at: Vec3, radius: f32, material: Material, speed: Vec3) -> u64 {
+    room(mut w, 1)
+    let b = Body.solid(at, Vec3.new(radius, radius, radius), true, material, .Moving)
+    b.v = speed
+    add_body(mut w, b)
+}
+
+/// Files the body in the grid under where it is now and `margin` around it.
+priv fn World.place(mut w: World, i: u64, margin: f32) {
+    if i == GROUND { return }
+    let b = w.bodies[i]
+    let r = b.reach().add(Vec3.new(margin, margin, margin))
+    let c = Cells.over(b.at.sub(r), b.at.add(r))
+    if c == b.cells { return }
+    w.grid.take(i.to_u32(), b.cells)
+    w.grid.put(i.to_u32(), c)
+    w.bodies[i].cells = c
+}
+
+/// Whether nothing moves and no dust is in the air. `advance` then does nothing.
+pub fn World.settled(w: World) -> bool {
+    if !w.crumbs.is_empty() { return false }
+    for b in w.bodies { if b.state == .Moving { return false } }
+    true
+}
+
+/// Lets `seconds` pass, in steps of one sixtieth, and lays out the pieces between the last two of them so that they
+/// move smoothly at any frame rate. Says how many steps it took.
+pub fn World.advance(mut w: World, seconds: f32) -> u32 {
+    if w.settled() {
+        w.ahead = 0.0
+        if w.stale { w.paint(1.0) }
+        return 0
+    }
+    w.ahead += clampf(seconds, 0.0, 0.25)
+    let n = 0u32
+    while w.ahead >= STEP && n < w.limits.steps {
+        step(mut w)
+        w.ahead -= STEP
+        n += 1
+    }
+    // More time than the limit allows is let go: the world runs slower, it does not jump.
+    if w.ahead >= STEP { w.ahead = 0.0 }
+    w.paint(if w.settled() { 1.0 } else { w.ahead / STEP })
+    n
+}
+
+/// Everything to draw, as one flat array: first the blocks and balls in the order they were made (their numbers index
+/// it), then chips and dust. It is laid out anew by `advance`.
+pub fn World.pieces(w: World) -> [Piece] { w.pieces.view_of() }
+
+priv fn World.paint(mut w: World, alpha: f32) {
+    w.pieces.clear()
+    for i in 1..w.bodies.len() {
+        let b = w.bodies[i]
+        let at = b.was_at.plus(b.at.sub(b.was_at), alpha)
+        let q = b.was_turn
+        let r = b.turn
+        let turn = Quat { x: q.x + (r.x - q.x) * alpha, y: q.y + (r.y - q.y) * alpha, z: q.z + (r.z - q.z) * alpha, w: q.w + (r.w - q.w) * alpha }.unit()
+        w.pieces.push(Piece { at, turn, half: b.half, kind: if b.round { .Ball } else { .Block }, material: b.material, fade: 1.0 })
+    }
+    for c in w.crumbs { w.pieces.push(c.piece()) }
+    w.stale = false
+}
+
+priv fn step(mut w: World) {
+    for i in 1..w.bodies.len() {
+        let b = w.bodies[i]
+        if b.state != .Moving { continue }
+        w.bodies[i].was_at = b.at
+        w.bodies[i].was_turn = b.turn
+        w.bodies[i].dp = Vec3 {}
+        w.bodies[i].dq = Quat {}
+        w.arm(i)
+        w.place(i, 0.02 + b.sweep())
+    }
+    w.pairs()
+    w.touch()
+    strikes(mut w)
+    solve(mut w.bodies, mut w.contacts, STEP)
+    for i in 1..w.bodies.len() {
+        if w.bodies[i].state != .Moving { continue }
+        let b = w.bodies[i]
+        w.bodies[i].at = b.at.add(b.dp)
+        w.bodies[i].turn = b.dq.times(b.turn).unit()
+    }
+    w.rest()
+    drift(mut w)
+}
+
+/// Gives a body its weight for the solver.
+priv fn World.arm(mut w: World, i: u64) {
+    let b = w.bodies[i]
+    w.bodies[i].inv_mass = 1.0 / b.mass
+    w.bodies[i].inv_inertia = Sym3.turned(Axes.of(b.turn), b.spin)
+}
+
+/// Every pair that may touch in this step and of which one at least moves, lowest numbers first.
+priv fn World.pairs(mut w: World) {
+    w.keys.clear()
+    for i in 1..w.bodies.len() {
+        let a = w.bodies[i]
+        if a.state != .Moving { continue }
+        let grow = 0.02 + a.sweep()
+        let reach = a.reach().add(Vec3.new(grow, grow, grow))
+        if a.at.z - reach.z <= 0.0 { w.keys.push(i) }
+        w.look += 1
+        w.grid.near(a.cells, mut w.found)
+        for f in w.found {
+            let j = f.to_u64()
+            if j == i || w.seen[j] == w.look { continue }
+            w.seen[j] = w.look
+            let b = w.bodies[j]
+            // Two that both move are taken from the lower one.
+            if b.state == .Moving && j < i { continue }
+            let more = if b.state == .Moving { 0.02 + b.sweep() } else { 0.0 }
+            let far = b.at.sub(a.at)
+            let r = b.reach()
+            if absf(far.x) > reach.x + r.x + more || absf(far.y) > reach.y + r.y + more || absf(far.z) > reach.z + r.z + more { continue }
+            let low = std.num.min(i, j)
+            let high = std.num.max(i, j)
+            w.keys.push((low << 32u32) | high)
+        }
+    }
+    w.keys.sort()
+}
+
+/// The contacts of this step, each starting from the push that it had in the last one.
+priv fn World.touch(mut w: World) {
+    std.mem.swap(mut w.contacts, mut w.before)
+    w.contacts.clear()
+    let old = 0u64
+    for key in w.keys {
+        let a = key >> 32u32
+        let b = key & 0xFFFFFFFFu64
+        let x = w.bodies[a]
+        let y = w.bodies[b]
+        // How far they may close in one step: a fast stone is met before it arrives, not behind the wall.
+        let margin = 0.02 + y.v.sub(x.v).length() * STEP + (x.w.length() * x.half.length() + y.w.length() * y.half.length()) * STEP
+        let t = if a == GROUND { grounded(y, margin) } else { touching(x, y, margin) }
+        while old < w.before.len() && w.before[old].key < key { old += 1 }
+        if t.count == 0 { continue }
+        let p0 = Point {}
+        let c = Contact {
+            key, a, b,
+            n: t.n,
+            count: t.count,
+            p: [p0, p0, p0, p0],
+            grip: (x.stuff.grip * y.stuff.grip).sqrt(),
+            bounce: hi(x.stuff.bounce, y.stuff.bounce),
+        }
+        if a == GROUND {
+            c.grip = y.stuff.grip
+            c.bounce = y.stuff.bounce
+        }
+        let was = old < w.before.len() && w.before[old].key == key
+        if was {
+            c.slide = w.before[old].slide
+            c.twist = w.before[old].twist
+        }
+        let axes = Axes.of(x.turn)
+        for i in 0..t.count {
+            let ra = t.at[i].sub(x.at)
+            let mine = axes.in(ra)
+            c.p[i] = Point { ra, rb: t.at[i].sub(y.at), sep: t.sep[i], mine }
+            if !was { continue }
+            // The same point as before, if it is within a hand's breadth of where one was.
+            let near = 0.01
+            for k in 0..w.before[old].count {
+                let d = w.before[old].p[k].mine.sub(mine)
+                if d.dot(d) < near {
+                    near = d.dot(d)
+                    c.p[i].push = w.before[old].p[k].push
+                }
+            }
+        }
+        w.contacts.push(c)
+    }
+}
+
+/// Who may come to rest, and does.
+priv fn World.rest(mut w: World) {
+    // A body is held up if it touches, from above, something that stands. Where it is held from is taken from all
+    // that is under it, moving or not. Both are read again in the next step.
+    for i in 1..w.bodies.len() {
+        w.bodies[i].floor = false
+        w.bodies[i].under_low = Vec3.new(FAR, FAR, 0.0)
+        w.bodies[i].under_high = Vec3.new(0.0 - FAR, 0.0 - FAR, 0.0)
+    }
+    for c in w.contacts {
+        if absf(c.n.z) < 0.4 { continue }
+        // The one of the two that is on top: the normal points from the first to the second.
+        let first_under = c.n.z > 0.0
+        let on = if first_under { c.b } else { c.a }
+        let stands = w.bodies[if first_under { c.a } else { c.b }].state != .Moving
+        if w.bodies[on].state != .Moving { continue }
+        for i in 0..c.count {
+            if c.p[i].most <= 0.0 { continue }
+            let at = if first_under { c.p[i].rb } else { c.p[i].ra }
+            let low = w.bodies[on].under_low
+            let high = w.bodies[on].under_high
+            w.bodies[on].under_low = Vec3.new(lo(low.x, at.x), lo(low.y, at.y), 0.0)
+            w.bodies[on].under_high = Vec3.new(hi(high.x, at.x), hi(high.y, at.y), 0.0)
+            if stands { w.bodies[on].floor = true }
+        }
+    }
+    for i in 1..w.bodies.len() {
+        let b = w.bodies[i]
+        if b.state != .Moving { continue }
+        if b.round && b.floor {
+            // Rolling on rough ground takes about a meter a second from its speed each second.
+            let speed = (b.v.x * b.v.x + b.v.y * b.v.y).sqrt()
+            let k = if speed > 0.0 { hi(0.0, speed - 1.2 * STEP) / speed } else { 0.0 }
+            b.v = Vec3.new(b.v.x * k, b.v.y * k, b.v.z)
+            b.w = b.w.scale(k)
+            w.bodies[i].v = b.v
+            w.bodies[i].w = b.w
+        }
+        let far = hi(b.half.x, hi(b.half.y, b.half.z))
+        let speed = b.v.dot(b.v) + b.w.dot(b.w) * far * far
+        let slow = if speed < 0.01 { b.slow + 1 } else { 0u32 }
+        w.bodies[i].slow = slow
+        // After half a second on firm ground, or a few seconds lying on others that will not be still either.
+        // A block whose middle is past what holds it is on its way over, however slowly it starts.
+        let over = b.floor && b.under_low.x <= OVER && b.under_low.y <= OVER
+            && b.under_high.x >= 0.0 - OVER && b.under_high.y >= 0.0 - OVER
+        if (slow >= 30 && over) || slow >= 240 { w.still(i) }
+    }
+}
+
+priv fn World.still(mut w: World, i: u64) {
+    w.bodies[i].state = .Resting
+    w.bodies[i].v = Vec3 {}
+    w.bodies[i].w = Vec3 {}
+    w.bodies[i].dp = Vec3 {}
+    w.bodies[i].dq = Quat {}
+    w.bodies[i].inv_mass = 0.0
+    w.bodies[i].inv_inertia = Sym3 {}
+    w.bodies[i].was_at = w.bodies[i].at
+    w.bodies[i].was_turn = w.bodies[i].turn
+    w.place(i, 0.02)
+}
+
+/// Sets a body that stood in motion, and everything that rested on it.
+priv fn free_body(mut w: World, i: u64) {
+    w.waking.clear()
+    loosen(mut w, i)
+    let k = 0u64
+    while k < w.waking.len() {
+        let j = w.waking[k]
+        k += 1
+        let b = w.bodies[j]
+        let grow = b.reach().add(Vec3.new(0.06, 0.06, 0.06))
+        w.grid.near(b.cells, mut w.found)
+        // A block's turn of `found` is over before the next one asks.
+        for f in w.found {
+            let other = f.to_u64()
+            let o = w.bodies[other]
+            if o.state != .Resting || o.at.z < b.at.z - 0.25 * b.half.z { continue }
+            let r = o.reach()
+            let d = o.at.sub(b.at)
+            if absf(d.x) > grow.x + r.x || absf(d.y) > grow.y + r.y || absf(d.z) > grow.z + r.z { continue }
+            loosen(mut w, other)
+        }
+    }
+}
+
+priv fn loosen(mut w: World, i: u64) {
+    let state = w.bodies[i].state
+    if state == .Anchored || state == .Moving { return }
+    // A block leaves its mortar behind. Without that room, blocks that lost what was under them wedge into a flat arch
+    // and hang there.
+    if state == .Held { w.bodies[i].half.x = w.bodies[i].half.x * CRUMBLED }
+    w.bodies[i].state = .Moving
+    w.bodies[i].slow = 0
+    w.bodies[i].dp = Vec3 {}
+    w.bodies[i].dq = Quat {}
+    w.bodies[i].was_at = w.bodies[i].at
+    w.bodies[i].was_turn = w.bodies[i].turn
+    w.arm(i)
+    w.waking.push(i)
+}
+
+/// One number for where everything is. Two worlds that were made and run alike have the same one, on any machine.
+@overflow(wrap)
+pub fn World.fingerprint(w: World) -> u64 {
+    let h = 14695981039346656037u64
+    for b in w.bodies {
+        let all: [f32; 13] = [b.at.x, b.at.y, b.at.z, b.turn.x, b.turn.y, b.turn.z, b.turn.w, b.v.x, b.v.y, b.v.z, b.w.x, b.w.y, b.w.z]
+        for x in all { h = (h ^ x.to_bits().to_u64()) * 1099511628211u64 }
+    }
+    for c in w.crumbs {
+        let all: [f32; 3] = [c.at.x, c.at.y, c.at.z]
+        for x in all { h = (h ^ x.to_bits().to_u64()) * 1099511628211u64 }
+    }
+    h
+}

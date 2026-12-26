@@ -1,0 +1,7 @@
+/// Times three scenes and prints where everything ended, to compare one machine with another.
+Package {
+    name: "bench"
+    src: "."
+    entry: "bench.main"
+    deps: [Dep { name: "osmosis", caps: [] }]
+}

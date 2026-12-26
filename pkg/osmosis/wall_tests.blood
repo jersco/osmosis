@@ -1,0 +1,157 @@
+/// Walls: they stand for nothing, break where they are hit hard enough, and what loses its way down falls.
+namespace osmosis
+
+/// A wall of 10 by 4 meters along x, and how many blocks it has.
+priv fn wall() -> (World, u64) {
+    let w = World.new(7)
+    let (_, count) = w.wall(Vec3.new(-5.0, 0.0, 0.0), Vec3.new(5.0, 0.0, 0.0), 4.0, .Stone)
+    (w, count)
+}
+
+priv fn standing(w: World) -> u64 {
+    let n = 0u64
+    for b in w.bodies { if b.state == .Held { n += 1 } }
+    n
+}
+
+/// The block of the wall whose middle is nearest to the place.
+priv fn block_at(w: World, x: f32, z: f32) -> u64 {
+    let best = 1u64
+    let near = std.f32.MAX
+    for i in 1..w.bodies.len() {
+        let d = w.bodies[i].at.sub(Vec3.new(x, 0.0, z))
+        if d.dot(d) < near {
+            near = d.dot(d)
+            best = i
+        }
+    }
+    best
+}
+
+test "a wall stands at once and costs nothing" {
+    let (w, count) = wall()
+    assert count == 84
+    assert standing(w) == count
+    assert w.settled()
+    assert w.advance(1.0) == 0
+    assert w.pieces().len() == count
+}
+
+test "one block knocked out of the bottom leaves the rest standing" {
+    let (w, count) = wall()
+    knock(mut w, block_at(w, 0.0, 0.25))
+    settle_walls(mut w)
+    assert standing(w) == count - 1
+}
+
+test "with its foot gone a wall comes down above the gap" {
+    let (w, count) = wall()
+    let low = block_at(w, 0.0, 0.75)
+    let high = block_at(w, 0.0, 2.75)
+    for x in 0..6u64 {
+        let n = block_at(w, x.to_f32() - 2.5, 0.25)
+        knock(mut w, n)
+        // Carried off: a block that is only knocked loose still stands there and holds the wall up.
+        w.bodies[n].at.y = 6.0 + x.to_f32()
+    }
+    settle_walls(mut w)
+    // Not only the six that were taken: what stood over the middle of the gap has no way down.
+    assert standing(w) < count - 12
+    assert standing(w) > count / 3
+    run(mut w, 8.0)
+    assert w.settled()
+    // The courses over the gap came down by one. Higher up the loose blocks lean into each other and carry
+    // themselves, as laid stone can, so nothing is said here about the top.
+    assert w.bodies[low].at.z < 0.35
+    assert w.bodies[high].at.z < 2.35
+}
+
+test "a boulder breaks a wall and the ruin comes to rest" {
+    let (w, count) = wall()
+    let stone = w.ball(Vec3.new(0.0, -9.0, 1.6), 0.8, .Stone, Vec3.new(0.0, 22.0, 3.0))
+    run(mut w, 1.0)
+    let broken = count - standing(w)
+    assert broken > 8 && broken < count
+    // It went through, and slower.
+    assert w.bodies[stone + 1].at.y > 0.0
+    run(mut w, 14.0)
+    assert w.settled()
+    for i in 1..w.bodies.len() {
+        let b = w.bodies[i]
+        assert b.at.z > 0.15
+        assert b.at.z < 4.1
+    }
+}
+
+test "a pebble does not break a wall" {
+    let (w, count) = wall()
+    let _ = w.ball(Vec3.new(0.0, -3.0, 1.0), 0.1, .Stone, Vec3.new(0.0, 12.0, 1.0))
+    run(mut w, 4.0)
+    assert standing(w) == count
+    assert w.settled()
+}
+
+test "a blast throws what it frees toward the side that the game names" (seed: u64) {
+    let w = World.new(seed)
+    let (_, count) = w.wall(Vec3.new(-5.0, 0.0, 0.0), Vec3.new(5.0, 0.0, 0.0), 3.0, .Stone)
+    w.blast(Vec3.new(0.0, 0.0, 0.5), 2.0, out: 4.0, toward: Vec3.new(0.0, 4.0, 0.0))
+    run(mut w, 14.0)
+    assert w.settled()
+    let freed = 0u64
+    let there = 0u64
+    for i in 1..w.bodies.len() {
+        if w.bodies[i].state == .Held { continue }
+        freed += 1
+        if w.bodies[i].at.y > 0.0 { there += 1 }
+    }
+    assert freed >= count / 8
+    assert there * 10 >= freed * 8
+}
+
+test "rubble that lies on a wall falls when the wall goes" {
+    let (w, _) = wall()
+    let n = w.block(Vec3.new(0.0, 0.0, 4.3), Vec3.new(0.5, 0.4, 0.4), .Stone)
+    run(mut w, 2.0)
+    assert w.settled()
+    assert w.bodies[n + 1].at.z > 4.1
+    // Only the top of the wall under it: it is not thrown itself, it loses what it lay on.
+    w.blast(Vec3.new(0.0, 0.0, 2.6), 1.2, out: 4.0, toward: Vec3.new(0.0, 5.0, 0.0))
+    run(mut w, 6.0)
+    assert w.bodies[n + 1].at.z < 3.6
+}
+
+test "a push that takes a wooden block out of its wall leaves a stone one" {
+    let w = World.new(7)
+    let _ = w.wall(Vec3.new(-2.0, 0.0, 0.0), Vec3.new(2.0, 0.0, 0.0), 1.0, .Wood)
+    let _ = w.wall(Vec3.new(-2.0, 6.0, 0.0), Vec3.new(2.0, 6.0, 0.0), 1.0, .Stone)
+    let count = standing(w)
+    // 17 kilograms at 14 meters a second: more than the mortar of wood holds, less than that of stone.
+    let _ = w.ball(Vec3.new(0.0, -1.5, 0.5), 0.34, .Own(Stuff { density: 1000.0 }), Vec3.new(0.0, 15.0, 0.5))
+    let _ = w.ball(Vec3.new(0.0, 4.5, 0.5), 0.34, .Own(Stuff { density: 1000.0 }), Vec3.new(0.0, 15.0, 0.5))
+    run(mut w, 1.0)
+    let wood = 0u64
+    let stone = 0u64
+    for b in w.bodies {
+        if b.state != .Held { continue }
+        if b.material == .Wood { wood += 1 } else { stone += 1 }
+    }
+    assert stone == count / 2
+    assert wood < count / 2
+}
+
+test "dust and chips are held to their limits and go away" {
+    let (w, count) = wall()
+    w.limits = Limits { steps: 3, dust: 10, chips: 4 }
+    for _ in 0..5 { w.blast(Vec3.new(0.0, 0.0, 1.0), 3.0, out: 5.0) }
+    let dust = 0u64
+    let chips = 0u64
+    let _ = w.advance(STEP)
+    for p in w.pieces() {
+        if p.kind == .Dust { dust += 1 }
+        if p.kind == .Chip { chips += 1 }
+    }
+    assert dust == 10 && chips == 4
+    assert w.pieces().len() == count + 14
+    run(mut w, 20.0)
+    assert w.pieces().len() == count
+}

@@ -1,0 +1,9 @@
+/// `osmosis`: physics for games. Boxes and balls, walls that break, things that come to rest. Pure Blood, and it asks
+/// for no access at all.
+Package {
+    name: "osmosis"
+    version: "0.1.0"
+    src: "."
+    caps: []
+    test_caps: []
+}

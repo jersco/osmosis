@@ -1,0 +1,70 @@
+/// `blood run bench.main --release`: what a step costs. Lines that begin with `bits` must be the same on every machine.
+namespace bench
+
+const STEPS: u64 = 300
+
+/// The stone that the other engine's scene uses, so that the two can be compared.
+priv fn stone() -> osmosis.Material { .Own(osmosis.Stuff { grip: 0.6, bounce: 0.1 }) }
+
+priv fn ball(mut w: osmosis.World) { let _ = w.ball(osmosis.Vec3.new(0.0, -8.0, 2.0), 0.8, stone(), osmosis.Vec3.new(0.0, 20.0, 2.0)) }
+
+/// 200 loose blocks, ten courses of twenty, each resting on two.
+priv fn pile() -> osmosis.World {
+    let w = osmosis.World.new(1)
+    for r in 0..10u64 {
+        for c in 0..20u64 {
+            let x = c.to_f32() - 9.5 + (r % 2).to_f32() * 0.5
+            let _ = w.block(osmosis.Vec3.new(x, 0.0, 0.25 + r.to_f32() * 0.5), osmosis.Vec3.new(1.0, 0.5, 0.5), stone())
+        }
+    }
+    ball(mut w)
+    w
+}
+
+priv fn wall() -> osmosis.World {
+    let w = osmosis.World.new(1)
+    let _ = w.wall(osmosis.Vec3.new(-10.0, 0.0, 0.0), osmosis.Vec3.new(10.0, 0.0, 0.0), 5.0, .Stone)
+    ball(mut w)
+    w
+}
+
+/// A thousand blocks that lie still, and with `falls` one ball far from them that is still falling when the run ends.
+priv fn field(falls: bool) -> osmosis.World {
+    let w = osmosis.World.new(1)
+    for r in 0..25u64 {
+        for c in 0..40u64 { let _ = w.rock(osmosis.Vec3.new(c.to_f32() * 2.0, r.to_f32() * 2.0, 0.5), osmosis.Vec3.new(1.0, 1.0, 1.0)) }
+    }
+    if falls { let _ = w.ball(osmosis.Vec3.new(-20.0, 0.0, 200.0), 0.5, .Stone, osmosis.Vec3 {}) }
+    w
+}
+
+priv fn ms(ns: u64) -> f32 { (ns / 1000u64).to_f32() / 1000.0 }
+
+priv fn time(name: str, mut w: osmosis.World, tick: bool) -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let times: Vec<u64> = Vec.with_capacity<u64>(STEPS)
+    if tick { std.sys.Stdio.eprintln(name) }
+    for _ in 0..STEPS {
+        let before = std.perf.now_ns()
+        let _ = w.advance(osmosis.STEP)
+        times.push(std.perf.now_ns() - before)
+        if tick { std.sys.Stdio.eprintln(".") }
+    }
+    let total = 0u64
+    for t in times { total += t }
+    times.sort()
+    "$name: typical ${ms(times[STEPS / 2])} ms, p99 ${ms(times[STEPS * 99 / 100])} ms, worst ${ms(times[STEPS - 1])} ms, mean ${ms(total / STEPS)} ms\nbits $name ${w.fingerprint()} settled ${w.settled()}\n"
+}
+
+pub fn run(tick: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let a = pile()
+    let b = wall()
+    let c = field(true)
+    let d = field(false)
+    let out = time("pile", mut a, tick)?
+    out.push(time("wall", mut b, tick)?)
+    out.push(time("thousand-and-one-falling", mut c, tick)?)
+    out.push(time("thousand-at-rest", mut d, tick)?)
+    std.sys.Stdio.write_out(std.bytes.of_str(out))?
+}
+
+pub fn main() fails { std.sys.IoError } { provide { std.sys.Host } { run(false)? } }
