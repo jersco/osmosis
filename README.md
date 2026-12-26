@@ -5,7 +5,8 @@ go in; places and turns come out.
 
 It is being built. Nothing here can be used yet.
 
-- It stands on [bbox3d](https://github.com/Joseluk/bbox3d) (MIT) and adds the few calls that a game needs.
+- It is written in Blood alone and depends on nothing.
+- It learns from [bbox3d](https://github.com/Joseluk/bbox3d) and [Box3D](https://github.com/erincatto/box3d), and measures itself against them.
 - It knows no engine and no framework. [Life](https://github.com/jersco/life) can show what it moves.
 
 MIT licence.
