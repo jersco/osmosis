@@ -38,6 +38,8 @@ struct Contact {
     bounce: f32,
     /// One of the two does not move: the spring is stiffer.
     firm: bool = false,
+    /// The most that each point can push in a small step: what a wall's mortar bears, when a block of one is held.
+    bears: f32 = 1000000000.0,
     /// Friction acts at the middle of the points: along two directions, and as a twist about `n`.
     ca: Vec3 = Vec3 {},
     cb: Vec3 = Vec3 {},
@@ -150,6 +152,7 @@ priv fn bite(mut c: Contact, mut bodies: [Body], inv_h: f32, soft: Soft, spring:
         }
         let vn = c.n.dot(parting(bodies, a, b, p.ra, p.rb))
         let next = hi(p.push - p.mass * (mass * vn + bias) - keep * p.push, 0.0)
+        if next > c.bears { next = c.bears }
         let more = next - p.push
         c.p[i].push = next
         c.p[i].most = hi(p.most, next)

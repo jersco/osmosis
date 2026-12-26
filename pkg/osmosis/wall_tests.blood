@@ -83,6 +83,20 @@ test "a boulder breaks a wall and the ruin comes to rest" {
     }
 }
 
+test "a boulder goes through a wall two blocks thick" {
+    let w = World.new(7)
+    for y in [0.0f32, 0.52f32] { let _ = w.wall(Vec3.new(-6.0, y, 0.0), Vec3.new(6.0, y, 0.0), 4.0, .Stone) }
+    let count = standing(w)
+    let stone = w.ball(Vec3.new(0.0, -9.0, 1.6), 0.95, .Stone, Vec3.new(0.0, 25.0, 2.0))
+    run(mut w, 1.0)
+    // Past both, and rolling on.
+    assert w.bodies[stone + 1].at.y > 2.0
+    assert w.bodies[stone + 1].v.y > 1.0
+    assert standing(w) > count / 2
+    run(mut w, 20.0)
+    assert w.settled()
+}
+
 test "a pebble does not break a wall" {
     let (w, count) = wall()
     let _ = w.ball(Vec3.new(0.0, -3.0, 1.0), 0.1, .Stone, Vec3.new(0.0, 12.0, 1.0))

@@ -191,6 +191,7 @@ priv fn step(mut w: World) {
     w.pairs()
     w.touch()
     strikes(mut w)
+    w.brace()
     solve(mut w.bodies, mut w.contacts, STEP)
     for i in 1..w.bodies.len() {
         if w.bodies[i].state != .Moving { continue }
@@ -198,6 +199,7 @@ priv fn step(mut w: World) {
         w.bodies[i].at = b.at.add(b.dp)
         w.bodies[i].turn = b.dq.times(b.turn).unit()
     }
+    w.crack()
     w.rest()
     drift(mut w)
 }

@@ -190,6 +190,34 @@ priv fn strikes(mut w: World) {
     if knocked { settle_walls(mut w) }
 }
 
+/// A block of a wall holds back what comes against it only as hard as its mortar bears, however heavy what pushes from
+/// behind is: a boulder goes through the second row of a wall as it did through the first.
+priv fn World.brace(mut w: World) {
+    for k in 0..w.contacts.len() {
+        let c = w.contacts[k]
+        let held = if w.bodies[c.a].state == .Held { c.a } else { c.b }
+        if w.bodies[held].state != .Held { continue }
+        w.contacts[k].bears = w.bodies[held].stuff.mortar / (PARTS * c.count).to_f32()
+    }
+}
+
+/// Knocks out the blocks whose mortar gave way in this step, at any corner.
+priv fn World.crack(mut w: World) {
+    let knocked = false
+    for k in 0..w.contacts.len() {
+        let c = w.contacts[k]
+        let held = if w.bodies[c.a].state == .Held { c.a } else { c.b }
+        if w.bodies[held].state != .Held { continue }
+        for i in 0..c.count {
+            if c.p[i].most < c.bears { continue }
+            knock(mut w, held)
+            knocked = true
+            break
+        }
+    }
+    if knocked { settle_walls(mut w) }
+}
+
 /// A block loses its mortar and is free.
 priv fn knock(mut w: World, body: u64) {
     if w.bodies[body].state != .Held { return }
