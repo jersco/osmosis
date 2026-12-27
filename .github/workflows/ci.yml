@@ -11,10 +11,13 @@ jobs:
           - os: ubuntu-24.04
             system: linux-x86_64
             sha: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
-          - os: macos-15
+          # GitHub lends few Macs, and sometimes none: that holds up nobody and is no mark against a commit.
+          - os: macos-26
             system: macos-arm64
+            may_fail: true
             sha: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.may_fail || false }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
