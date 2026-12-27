@@ -1,0 +1,15 @@
+# GitHub lends few Macs, and sometimes none: a run of its own, so that no commit waits for one or is marked for it.
+name: mac
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  mac:
+    uses: ./.github/workflows/test.yml
+    with:
+      os: macos-26
+      system: macos-arm64
+      sha: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355

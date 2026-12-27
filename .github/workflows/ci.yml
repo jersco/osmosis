@@ -3,46 +3,9 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            system: linux-x86_64
-            sha: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
-          # GitHub lends few Macs, and sometimes none: that holds up nobody and is no mark against a commit.
-          - os: macos-26
-            system: macos-arm64
-            may_fail: true
-            sha: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.may_fail || false }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Install Blood
-        run: |
-          curl -fsSL --retry 5 --proto '=https' -o "$RUNNER_TEMP/blood.tar.gz" \
-            https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-${{ matrix.system }}.tar.gz
-          echo "${{ matrix.sha }}  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
-          mkdir "$RUNNER_TEMP/blood" && tar xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
-          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-      - run: blood check
-      - run: blood test --release
-      # Apple's clang makes no wasm.
-      - if: runner.os == 'macOS'
-        run: |
-          brew install llvm lld
-          echo "BLOOD_CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
-          echo "BLOOD_WASM_LD=$(brew --prefix lld)/bin/wasm-ld" >> "$GITHUB_ENV"
-      - name: The same result natively and as wasm
-        run: |
-          blood build bench.main --release -o "$RUNNER_TEMP/bench"
-          blood build bench.main --release --target wasm32-wasip1 -o "$RUNNER_TEMP/bench.wasm"
-          "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/native.txt"
-          node scripts/wasm.mjs "$RUNNER_TEMP/bench.wasm" | tee "$RUNNER_TEMP/wasm.txt"
-          diff <(grep '^bits' "$RUNNER_TEMP/native.txt") <(grep '^bits' "$RUNNER_TEMP/wasm.txt")
+  linux:
+    uses: ./.github/workflows/test.yml
+    with:
+      os: ubuntu-24.04
+      system: linux-x86_64
+      sha: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a

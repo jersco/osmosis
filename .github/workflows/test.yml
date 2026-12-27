@@ -1,0 +1,40 @@
+name: test
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      system: { type: string, required: true }
+      sha: { type: string, required: true }
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Blood
+        run: |
+          curl -fsSL --retry 5 --proto '=https' -o "$RUNNER_TEMP/blood.tar.gz" \
+            https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-${{ inputs.system }}.tar.gz
+          echo "${{ inputs.sha }}  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/blood" && tar xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood test --release
+      # Apple's clang makes no wasm.
+      - if: runner.os == 'macOS'
+        run: |
+          brew install llvm lld
+          echo "BLOOD_CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=$(brew --prefix lld)/bin/wasm-ld" >> "$GITHUB_ENV"
+      - name: The same result natively and as wasm
+        run: |
+          blood build bench.main --release -o "$RUNNER_TEMP/bench"
+          blood build bench.main --release --target wasm32-wasip1 -o "$RUNNER_TEMP/bench.wasm"
+          "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/native.txt"
+          node scripts/wasm.mjs "$RUNNER_TEMP/bench.wasm" | tee "$RUNNER_TEMP/wasm.txt"
+          diff <(grep '^bits' "$RUNNER_TEMP/native.txt") <(grep '^bits' "$RUNNER_TEMP/wasm.txt")
