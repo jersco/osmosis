@@ -36,3 +36,20 @@ test "a shield that is thrown comes to lie flat, and a drop says where it fell" 
     assert l.all[0u64].at.z < 0.05
     assert l.settled()
 }
+
+test "a burst throws a doll and a shield away from it, and nothing beyond its reach" {
+    let (make, at) = body()
+    let b = Burst { at: Vec3.new(-1.0, 0.0, 0.0), reach: 4.0, hard: 9.0 }
+    let d = Doll.new(at, [Vec3 {} for _ in at])
+    d.blown(b)
+    let top = 0.0f32
+    for _ in 0..480u64 { d.advance(make, STEP); top = hi(top, d.at[4u64].z) }
+    assert top > 1.8
+    assert d.at[2u64].x > 1.5
+    assert d.rests
+    let l = Litter {}
+    l.throw(Thrown { at: Vec3.new(0.0, 0.0, 0.02), v: Vec3 {}, half: Vec3.new(0.25, 0.25, 0.02), lies: true, life: 30.0 })
+    l.throw(Thrown { at: Vec3.new(9.0, 0.0, 0.02), v: Vec3 {}, half: Vec3.new(0.25, 0.25, 0.02), lies: true, life: 30.0 })
+    l.blown(b)
+    assert !l.all[0u64].lies && l.all[1u64].lies
+}

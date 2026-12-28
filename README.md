@@ -8,7 +8,7 @@ It is young: what is below works and is tested, and no game has been built on it
 ## Use it
 
 ```sh
-blood pkg add github:jersco/osmosis@v0.2.0 --name=osmosis --path=pkg/osmosis
+blood pkg add github:jersco/osmosis@v0.3.0 --name=osmosis --path=pkg/osmosis
 ```
 
 ```blood
@@ -41,6 +41,7 @@ Two things stand beside the `World`, for what a game has hundreds of. They push 
 | `doll.advance(make, seconds)` | `Make` has the sticks between the points, how thick and how heavy they are; one serves all dolls of a kind |
 | `Litter.throw(Thrown { at, v, spin, half, .. })` | a helmet, a splinter, a drop: it flies, springs, rolls and comes to lie on its flat side |
 | `litter.advance(seconds)`, `litter.fell` | what came down just now, to leave a mark or make a sound |
+| `Burst { at, reach, hard }`, `doll.blown(burst)`, `litter.blown(burst)` | something bursts, and they are thrown off from it and up |
 
 Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar, overhang })`.
 

@@ -1,0 +1,41 @@
+/// Something bursts: what is near is thrown off from it and up, the harder the nearer it is. This is for dolls and litter;
+/// for walls there is `World.blast`.
+namespace osmosis
+
+/// Where it bursts, how far it reaches in meters, and how fast it throws what is right beside it, in meters a second.
+@derive(Copy)
+pub struct Burst { pub at: Vec3, pub reach: f32, pub hard: f32 }
+
+/// The speed it gives to something light that is `there`.
+pub fn Burst.push(b: Burst, there: Vec3) -> Vec3 {
+    let off = there.sub(b.at)
+    let far = off.length()
+    if far >= b.reach { return Vec3 {} }
+    let k = 1.0 - far / b.reach
+    let much = b.hard * (0.25 + 0.75 * k) * hi(1.0 - (far / b.reach) * (far / b.reach), 0.0)
+    let away = if far > 0.05 { off.scale(1.0 / far) } else { Vec3.new(0.0, 0.0, 1.0) }
+    // The ground gives it back: nothing is only pushed along.
+    Vec3.new(away.x * much, away.y * much, hi(away.z, 0.0) * much * 0.5 + much * 0.62)
+}
+
+/// Throws a doll, each of its points as it reaches that one, so that it turns over in the air.
+pub fn Doll.blown(mut d: Doll, b: Burst) {
+    for i in 0..d.at.len() {
+        let v = b.push(d.at[i])
+        if v.dot(v) > 0.01 { d.hit(i, v) }
+    }
+}
+
+/// Throws what lies and flies about.
+pub fn Litter.blown(mut l: Litter, b: Burst) {
+    for i in 0..l.all.len() {
+        let t = l.all[i]
+        let v = b.push(t.at)
+        let much = v.length()
+        if much < 0.6 { continue }
+        t.v = t.v.add(v)
+        t.spin = t.spin.add(Vec3.new(0.0 - v.y, v.x, v.x * 0.4).scale(2.2))
+        t.lies = false
+        l.all[i] = t
+    }
+}
