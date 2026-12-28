@@ -52,6 +52,12 @@ priv fn puff(mut w: World, at: Vec3, push: f32) {
         w.crumbs.push(Crumb { at: at.plus(off, 0.2), v, spin, size, life, dust: false, number: w.born })
         w.born += 1
     }
+    if !w.plane { return }
+    for i in 0..w.crumbs.len() {
+        w.crumbs[i].at.y = 0.0
+        w.crumbs[i].v.y = 0.0
+        w.crumbs[i].spin = Vec3.new(0.0, w.crumbs[i].spin.y, 0.0)
+    }
 }
 
 priv fn drift(mut w: World) {

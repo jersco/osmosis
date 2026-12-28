@@ -1,0 +1,41 @@
+/// What a game seen from the side asks for: nothing leaves the plane, a pile stands, a slope carries, a kick is felt.
+namespace osmosis
+
+test "a world seen from the side stays in its plane, whatever happens in it" {
+    let w = World.flat(3)
+    let _ = w.wall(Vec3.new(-3.0, 0.0, 0.0), Vec3.new(3.0, 0.0, 0.0), 4.0, .Stone)
+    let _ = w.ball(Vec3.new(-9.0, 2.0, 2.0), 0.6, .Stone, Vec3.new(20.0, 5.0, 2.0))
+    for _ in 0..60u64 { let _ = w.advance(STEP) }
+    w.blast(Vec3.new(1.0, 0.0, 1.0), 2.5, Push { out: 8.0 })
+    for _ in 0..600u64 { let _ = w.advance(STEP) }
+    for p in w.pieces() {
+        assert(p.at.y == 0.0 && p.turn.x == 0.0 && p.turn.z == 0.0)
+        assert(p.at.z > -0.05 && absf(p.at.x) < 60.0)
+    }
+}
+
+test "a tower of discs and blocks seen from the side stands" {
+    let w = World.flat(4)
+    for i in 0..12u64 { let _ = w.block(Vec3.new(0.0, 0.0, 0.26 + i.to_f32() * 0.505), Vec3.new(0.5, 0.5, 0.5), .Wood) }
+    for _ in 0..900u64 { let _ = w.advance(STEP) }
+    assert(w.settled())
+    let top = w.pieces()[11]
+    assert(absf(top.at.x) < 0.05 && absf(top.at.z - 5.75) < 0.1)
+}
+
+test "a ball rolls down a slope, in a plane and in space, and a kick wakes what lies" {
+    for flat in [true, false] {
+        let w = if flat { World.flat(5) } else { World.new(5) }
+        let _ = w.slope(Vec3.new(0.0, 0.0, 4.0), Vec3.new(8.0, 0.0, 0.0), 3.0, 0.4)
+        let _ = w.slope(Vec3.new(-16.0, 0.0, 2.0), Vec3.new(-20.0, 0.0, 0.0), 3.0, 0.4)
+        let ball = w.ball(Vec3.new(1.0, 0.0, 4.2), 0.4, .Stone, Vec3 {})
+        for _ in 0..180u64 { let _ = w.advance(STEP) }
+        assert(w.pieces()[ball].at.x > 6.0 && (flat == false || w.pieces()[1].turn.x == 0.0))
+        for _ in 0..1800u64 { let _ = w.advance(STEP) }
+        assert(w.settled())
+        let was = w.pieces()[ball].at
+        w.shove(ball, Vec3.new(0.0, 0.0, 6.0))
+        for _ in 0..20u64 { let _ = w.advance(STEP) }
+        assert(w.pieces()[ball].at.z > was.z + 0.8)
+    }
+}

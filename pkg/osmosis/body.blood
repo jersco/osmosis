@@ -129,3 +129,24 @@ fn Body.solid(at: Vec3, half: Vec3, round: bool, material: Material, state: Stat
     }
     Body { at, half, round, state, stuff, material, mass, spin, was_at: at }
 }
+
+/// How deep a body of a world in a plane is, half of it: more than two ever overlap, so that they are never pushed apart
+/// along the way that nothing can go.
+priv const DEEP: f32 = 0.5
+
+/// The body for a world in a plane: in the plane's middle, as heavy as one a meter thick, and it turns only within it.
+/// Of an axis that it does not turn about, one over the inertia is zero, which is all that the solver asks.
+fn Body.flat(b: Body) -> Body {
+    let half = if b.round { b.half } else { Vec3.new(b.half.x, DEEP, b.half.z) }
+    let mass = b.stuff.density * if b.round { 3.14159 * half.x * half.x } else { 4.0 * half.x * half.z }
+    let about = if b.round { 0.5 * mass * half.x * half.x } else { mass / 3.0 * (half.x * half.x + half.z * half.z) }
+    let at = Vec3.new(b.at.x, 0.0, b.at.z)
+    let spin = Vec3.new(0.0, if b.state == .Anchored { 0.0 } else { 1.0 / about }, 0.0)
+    Body { half, mass, at, was_at: at, v: Vec3.new(b.v.x, 0.0, b.v.z), spin, ..b }
+}
+
+/// Takes away what a blast or a throw gave it out of the plane.
+fn Body.level(mut b: Body) {
+    b.v.y = 0.0
+    b.w = Vec3.new(0.0, b.w.y, 0.0)
+}
