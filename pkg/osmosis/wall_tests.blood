@@ -183,3 +183,17 @@ test "a wall that is blasted tells of what comes down hard, and the wall beside 
     assert standing(w) >= count
     assert !w.walls[1u64].shaken
 }
+
+test "a wall that is let go of course by course from its top comes down and lies still in two seconds and a half" {
+    let w = World.new(7)
+    let (first, count) = w.wall(Vec3.new(-1.5, 0.0, 0.0), Vec3.new(1.5, 0.0, 0.0), 4.0, .Stone, Vec3.new(0.75, 0.5, 0.5))
+    assert w.pieces().len() == 0u64 && count == 36u64
+    let highs: Vec<f32> = [w.bodies[first + k + 1u64].at.z for k in 0..count]
+    for n in 0..150u64 {
+        for k in 0..count { if n == ((4.0 - highs[k]) / 0.5).to_u64() * 3u64 { w.shove(first + k, Vec3.new(0.4 * (k % 3u64).to_f32() - 0.4, 2.2, 0.3), Vec3.new(1.5, 0.0, 0.5)) } }
+        let _ = w.advance(STEP)
+    }
+    assert standing(w) == 0u64
+    for b in w.bodies { if b.state == .Moving { assert b.v.length() < 0.6 } }
+    for k in 0..count { assert w.bodies[first + k + 1u64].at.z < 1.6 }
+}

@@ -113,10 +113,13 @@ priv fn add_body(mut w: World, b: Body) -> u64 {
     i - 1
 }
 
-/// A block that is free to move, `size` meters along x, y and z, its middle at `at`. Says which piece it is.
-pub fn World.block(mut w: World, at: Vec3, size: Vec3, material: Material) -> u64 {
+/// A block that is free to move, `size` meters along x, y and z before it is turned, its middle at `at`. Says which piece it is.
+pub fn World.block(mut w: World, at: Vec3, size: Vec3, material: Material, turn: Quat = Quat {}) -> u64 {
     room(mut w, 1)
-    add_body(mut w, Body.solid(at, size.scale(0.5), false, material, .Moving))
+    let b = Body.solid(at, size.scale(0.5), false, material, .Moving)
+    b.turn = turn
+    b.was_turn = turn
+    add_body(mut w, b)
 }
 
 /// A block that never moves: a rock, a floor.
@@ -145,12 +148,13 @@ pub fn World.slope(mut w: World, from: Vec3, to: Vec3, wide: f32, thick: f32) ->
 }
 
 /// Gives a piece more speed, and wakes it and what lies on it: a jump, a kick, an engine. The ones that never move do not
-/// feel it, and a block of a wall leaves its wall.
-pub fn World.shove(mut w: World, piece: u64, speed: Vec3) {
+/// feel it, and a block of a wall leaves its wall. `spin` turns it, in radians a second about each axis.
+pub fn World.shove(mut w: World, piece: u64, speed: Vec3, spin: Vec3 = Vec3 {}) {
     let i = piece + 1
     if i >= w.bodies.len() || w.bodies[i].state == .Anchored { return }
     if w.bodies[i].state == .Held { knock(mut w, i) } else { free_body(mut w, i) }
     w.bodies[i].v = w.bodies[i].v.add(speed)
+    w.bodies[i].w = w.bodies[i].w.add(spin)
     w.bodies[i].slow = 0
 }
 

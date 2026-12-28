@@ -40,14 +40,15 @@ struct Wall {
 }
 
 /// A wall on the ground from `from` to `to` (their heights are not looked at), of blocks about a meter long and half a
-/// meter high, laid so that each rests on two, up to `height`. Says which pieces the blocks are: the first and how many.
-pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Material) -> (u64, u64) {
+/// meter high, laid so that each rests on two, up to `height`; or of blocks of another `size`, along it, across and up. Says
+/// which pieces the blocks are, course by course from the lowest: the first and how many.
+pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Material, size: Vec3 = Vec3 { x: LONG, y: THICK, z: HIGH }) -> (u64, u64) {
     let line = Vec3.new(to.x - from.x, to.y - from.y, 0.0)
     let length = line.length()
     let along = line.unit()
-    let across = std.num.max(std.f32.round(length / LONG).to_u64(), 1u64)
+    let across = std.num.max(std.f32.round(length / size.x).to_u64(), 1u64)
     let long = length / across.to_f32()
-    let courses = std.num.max(std.f32.round(height / HIGH).to_u64(), 1u64)
+    let courses = std.num.max(std.f32.round(height / size.z).to_u64(), 1u64)
     let turn = Quat.facing(along)
     let first = w.bodies.len()
     let wall = Wall { blocks: [], overhang: material.stuff().overhang }
@@ -63,8 +64,8 @@ pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Mat
             let s0 = hi(0.0, (k.to_f32() - if shifted { 0.5 } else { 0.0 }) * long)
             let s1 = lo(length, (k.to_f32() + if shifted { 0.5 } else { 1.0 }) * long)
             let mid = from.plus(along, (s0 + s1) * 0.5)
-            let half = Vec3.new((s1 - s0 - JOINT) * 0.5, THICK * 0.5, HIGH * 0.5)
-            let block = Body.solid(Vec3.new(mid.x, mid.y, (r.to_f32() + 0.5) * HIGH), half, false, material, .Held)
+            let half = Vec3.new((s1 - s0 - JOINT) * 0.5, size.y * 0.5, size.z * 0.5)
+            let block = Body.solid(Vec3.new(mid.x, mid.y, (r.to_f32() + 0.5) * size.z), half, false, material, .Held)
             block.turn = turn
             block.was_turn = turn
             block.wall = w.walls.len().to_u32()

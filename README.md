@@ -24,11 +24,11 @@ for piece in world.pieces() { draw(piece) }                        // at, turn, 
 |---|---|
 | `World.new(seed)` | an empty world on flat ground |
 | `World.flat(seed)` | the same for a game seen from the side: x to the right, z up, and nothing leaves that plane or turns out of it |
-| `wall(from, to, height, material)` | blocks that hold one another |
-| `block(at, size, material)`, `rock(at, size)` | one block that can move; one that never does |
+| `wall(from, to, height, material, size)` | blocks that hold one another, a meter long and half as high and thick, or of your `size` |
+| `block(at, size, material, turn)`, `rock(at, size)` | one block that can move; one that never does |
 | `slope(from, to, wide, thick)` | a slab that never moves, its upper face from one place to the other |
 | `ball(at, radius, material, speed)` | a thrown stone; in `World.flat` a disc |
-| `shove(piece, speed)` | more speed for one of them: a jump, a kick, an engine |
+| `shove(piece, speed, spin)` | more speed for one of them: a jump, a kick, an engine. A block of a wall leaves its wall: let them go course by course from the top, and it comes down as walls do |
 | `blast(at, reach, out:, toward:)` | a game's rules say that it breaks here, this hard; `toward` says on which side the rubble should lie |
 | `advance(seconds)` | steps of 1/60 s; the pieces are smoothed between the last two, at any frame rate |
 | `pieces()` | one flat array of everything to draw |
