@@ -8,7 +8,7 @@ It is young: what is below works and is tested, and no game has been built on it
 ## Use it
 
 ```sh
-blood pkg add github:jersco/osmosis@v0.1.0 --name=osmosis --path=pkg/osmosis
+blood pkg add github:jersco/osmosis@v0.2.0 --name=osmosis --path=pkg/osmosis
 ```
 
 ```blood
@@ -33,6 +33,15 @@ for piece in world.pieces() { draw(piece) }                        // at, turn, 
 | `fingerprint()` | one number for where everything is, to compare two machines |
 | `limits` | the most steps in an `advance`, and the most dust and chips, for a slow phone |
 
+Two things stand beside the `World`, for what a game has hundreds of. They push nothing, and only the ground stops them:
+
+| Call | What it does |
+|---|---|
+| `Doll.new(places, speeds)`, `doll.hit(point, speed)` | a body of a few points that falls, bends over itself and lies still (`rests`); `holds` lets it keep itself up for a moment |
+| `doll.advance(make, seconds)` | `Make` has the sticks between the points, how thick and how heavy they are; one serves all dolls of a kind |
+| `Litter.throw(Thrown { at, v, spin, half, .. })` | a helmet, a splinter, a drop: it flies, springs, rolls and comes to lie on its flat side |
+| `litter.advance(seconds)`, `litter.fell` | what came down just now, to leave a mark or make a sound |
+
 Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar, overhang })`.
 
 ## How it behaves
@@ -48,7 +57,8 @@ Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar,
 ## What it does not do
 
 - Boxes and balls only: no other shapes, no height field, no slopes. The ground is one flat plane.
-- No joints. A falling part of a wall comes apart into its blocks; it does not fall as one piece.
+- No joints between blocks. A falling part of a wall comes apart into its blocks; it does not fall as one piece. Dolls
+  have sticks, but do not touch blocks or each other.
 - No rays, no questions about what is where, no removing of a body, no saving of a world.
 - One thread.
 - Over a wide gap the upper courses of a broken wall can lean into each other and stay up as a flat arch.

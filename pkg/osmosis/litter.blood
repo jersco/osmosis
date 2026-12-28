@@ -1,0 +1,98 @@
+/// What is torn loose and thrown about: a helmet, a shield, a splinter, a drop. Each flies, tumbles, springs, slides and
+/// comes to lie on its flat side. They push nothing and nothing pushes them but the ground and the air, so that hundreds
+/// cost little; what is to push others is a block of a `World`.
+namespace osmosis
+
+@derive(Copy)
+pub struct Thrown {
+    pub at: Vec3, pub v: Vec3
+    pub turn: Quat = Quat {}
+    /// Radians a second about each axis of the world.
+    pub spin: Vec3 = Vec3 {}
+    /// Half its size along its own axes.
+    pub half: Vec3 = Vec3 { x: 0.02, y: 0.02, z: 0.02 }
+    /// How much of its speed the ground gives back, and how much the air takes in a second.
+    pub bounce: f32 = 0.35, pub air: f32 = 0.1
+    /// It is over when it comes down, as a drop is.
+    pub breaks: bool = false
+    /// The game's own number for it.
+    pub tag: u64 = 0
+    pub age: f32 = 0.0, pub life: f32 = 10.0
+    /// Whether it has come to lie.
+    pub lies: bool = false
+}
+
+pub struct Litter {
+    pub all: Vec<Thrown> = []
+    /// What came down for the first time in the last `advance`, as it was when it struck the ground.
+    pub fell: Vec<Thrown> = []
+    /// As many as there may be: then the oldest go.
+    pub most: u64 = 400
+}
+
+pub fn Litter.throw(mut l: Litter, t: Thrown) {
+    if l.all.len() >= l.most { l.all = [l.all[k] for k in 1..l.all.len()] }
+    l.all.push(t)
+}
+
+/// Whether nothing flies any more.
+pub fn Litter.settled(l: Litter) -> bool { for t in l.all { if !t.lies { return false } }; true }
+
+/// Lets `seconds` pass. The ground is at height zero.
+pub fn Litter.advance(mut l: Litter, seconds: f32) {
+    l.fell.clear()
+    let gone = clampf(seconds, 0.0, 0.1)
+    if gone <= 0.0 { return }
+    let steps = std.num.max((gone / STEP + 0.99).to_u32(), 1u32)
+    let h = gone / steps.to_f32()
+    for i in 0..l.all.len() {
+        let t = l.all[i]
+        t.age += gone
+        if !t.lies {
+            for _ in 0..steps {
+                let high = t.at.z
+                if t.fly(h) {
+                    if high > 0.0 { l.fell.push(t) }
+                    if t.breaks { t.age = t.life; break }
+                }
+            }
+        }
+        l.all[i] = t
+    }
+    l.all.retain { t => t.age < t.life }
+}
+
+/// How high its middle is when it touches the ground as it is turned now.
+priv fn Thrown.rests_at(t: Thrown) -> f32 {
+    let a = Axes.of(t.turn)
+    absf(a.x.z) * t.half.x + absf(a.y.z) * t.half.y + absf(a.z.z) * t.half.z
+}
+
+/// One step; says whether it struck the ground, hard enough to be heard.
+priv fn Thrown.fly(mut t: Thrown, h: f32) -> bool {
+    t.v.z -= GRAVITY * h
+    t.v = t.v.scale(1.0 - t.air * h)
+    t.at = t.at.plus(t.v, h)
+    t.turn = spun(t.turn, t.spin, h)
+    let low = t.rests_at()
+    if t.at.z > low { return false }
+    t.at.z = low
+    let hard = t.v.z < -0.9
+    if hard {
+        t.v = Vec3.new(t.v.x * 0.62, t.v.y * 0.62, t.v.z * (0.0 - t.bounce))
+        // It rolls over the way it goes.
+        let r = hi(low, 0.03)
+        t.spin = Vec3.new(0.0 - t.v.y / r, t.v.x / r, t.spin.z).scale(0.45)
+        return true
+    }
+    t.v = Vec3.new(t.v.x, t.v.y, 0.0).scale(hi(1.0 - 6.0 * h, 0.0))
+    t.spin = t.spin.scale(hi(1.0 - 8.0 * h, 0.0))
+    // It tips over onto its flat side.
+    let a = Axes.of(t.turn)
+    let flat = if t.half.x <= t.half.y && t.half.x <= t.half.z { a.x } else if t.half.y <= t.half.z { a.y } else { a.z }
+    let up = Vec3.new(0.0, 0.0, if flat.z < 0.0 { -1.0 } else { 1.0 })
+    let off = flat.cross(up)
+    t.turn = spun(t.turn, off.scale(9.0), h)
+    if off.dot(off) < 0.0004 && t.v.x * t.v.x + t.v.y * t.v.y < 0.01 { t.lies = true; t.v = Vec3 {}; t.spin = Vec3 {} }
+    false
+}

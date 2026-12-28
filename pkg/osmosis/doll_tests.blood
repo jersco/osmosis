@@ -1,0 +1,38 @@
+/// A doll holds together, lies down and stays there; what is thrown comes to lie on its flat side.
+namespace osmosis
+
+priv fn apart(at: Vec<Vec3>, a: u64, b: u64) -> f32 { at[b].sub(at[a]).length() }
+/// Shoulders and hips braced against each other, a head, hands and feet.
+priv fn body() -> (Make, Vec<Vec3>) {
+    let at: Vec<Vec3> = [Vec3.new(0.0, 0.18, 1.4), Vec3.new(0.0, -0.18, 1.4), Vec3.new(0.0, 0.08, 0.9), Vec3.new(0.0, -0.08, 0.9), Vec3.new(0.0, 0.0, 1.65)
+        Vec3.new(0.1, 0.3, 0.9), Vec3.new(0.1, -0.3, 0.9), Vec3.new(0.0, 0.1, 0.1), Vec3.new(0.0, -0.1, 0.1)]
+    let sticks: Vec<Stick> = [Stick.new(a, b, apart(at, a, b)) for (a, b) in [(0u64, 1u64), (2u64, 3u64), (0u64, 2u64), (1u64, 3u64), (0u64, 3u64), (1u64, 2u64), (4u64, 0u64), (4u64, 1u64)]]
+    for (a, b) in [(0u64, 5u64), (1u64, 6u64), (2u64, 7u64), (3u64, 8u64)] { sticks.push(Stick { a, b, least: 0.25, most: apart(at, a, b) }) }
+    (Make { sticks: move sticks, thick: [0.1f32 for _ in at], heavy: [10.0f32 for _ in at] }, at)
+}
+
+test "a doll that is struck falls, holds together and comes to rest" {
+    let (make, at) = body()
+    let d = Doll.new(at, [Vec3 {} for _ in at])
+    d.hit(0u64, Vec3.new(5.0, 1.0, 1.0))
+    for _ in 0..360u64 {
+        d.advance(make, STEP)
+        for s in make.sticks { let far = d.at[s.b].sub(d.at[s.a]).length(); assert far < s.most * 1.35 + 0.02 }
+        for p in d.at { assert p.z >= 0.099 }
+    }
+    assert d.rests
+    assert d.at[4u64].z < 0.45
+}
+
+test "a shield that is thrown comes to lie flat, and a drop says where it fell" {
+    let l = Litter {}
+    l.throw(Thrown { at: Vec3.new(0.0, 0.0, 1.2), v: Vec3.new(2.0, 1.0, 3.0), spin: Vec3.new(6.0, 3.0, 1.0), half: Vec3.new(0.25, 0.25, 0.02), life: 30.0 })
+    l.throw(Thrown { at: Vec3.new(0.0, 0.0, 1.2), v: Vec3.new(1.0, 0.0, 1.0), breaks: true, tag: 7u64 })
+    let drops = 0u64
+    for _ in 0..400u64 { l.advance(STEP); for t in l.fell { if t.tag == 7u64 { drops += 1; assert t.at.x > 0.3 } } }
+    assert drops == 1u64
+    assert l.all.len() == 1u64
+    assert l.all[0u64].lies
+    assert l.all[0u64].at.z < 0.05
+    assert l.settled()
+}

@@ -1,0 +1,86 @@
+/// Whoever falls: a body of a few points that sticks hold together, thrown by a blow, bent over what it falls on, and
+/// still in the end. It does not push the blocks of a `World`: a game has hundreds of them at once, and each costs less
+/// than one block does.
+namespace osmosis
+
+/// Two points of a doll, how near to each other they may come and how far apart they may be, in meters.
+@derive(Copy)
+pub struct Stick { pub a: u64, pub b: u64, pub least: f32, pub most: f32 }
+
+/// What all dolls of a kind are made of: the sticks, and how thick each point is and how heavy.
+pub struct Make { pub sticks: Vec<Stick>, pub thick: Vec<f32>, pub heavy: Vec<f32> }
+
+/// A stick as long as it is.
+pub fn Stick.new(a: u64, b: u64, long: f32) -> Stick { Stick { a, b, least: long, most: long } }
+
+pub struct Doll {
+    pub at: Vec<Vec3>, pub v: Vec<Vec3>
+    /// Seconds it has hardly moved, and whether it has come to rest: then `advance` does nothing.
+    calm: f32 = 0.0, pub rests: bool = false
+    /// How much of itself it still holds up, from 1 to 0: whoever is struck does not turn to rags at once.
+    pub holds: f32 = 0.0
+}
+
+/// How often the sticks are gone through in a step.
+priv const ROUNDS: u64 = 7
+/// A doll that is slower than this, in meters a second, is about to rest.
+priv const CALM: f32 = 0.10
+
+pub fn Doll.new(at: Vec<Vec3>, v: Vec<Vec3>) -> Doll { Doll { at: at.clone(), v: v.clone() } }
+
+/// Throws one of its points. A doll at rest wakes.
+pub fn Doll.hit(mut d: Doll, point: u64, v: Vec3) {
+    d.v[point] = d.v[point].add(v)
+    d.rests = false
+    d.calm = 0.0
+}
+
+/// Lets `seconds` pass. The ground is at height zero.
+pub fn Doll.advance(mut d: Doll, make: Make, seconds: f32) {
+    if d.rests { return }
+    let left = clampf(seconds, 0.0, 0.1)
+    while left > 0.0005 {
+        let h = lo(left, STEP)
+        left -= h
+        d.step(make, h)
+    }
+}
+
+priv fn Doll.step(mut d: Doll, make: Make, h: f32) {
+    let was = d.at.clone()
+    let n = d.at.len()
+    for i in 0..n {
+        d.v[i].z -= GRAVITY * h * (1.0 - 0.75 * d.holds)
+        d.v[i] = d.v[i].scale(1.0 - 0.35 * h)
+        d.at[i] = d.at[i].plus(d.v[i], h)
+    }
+    d.holds = hi(d.holds - 3.2 * h, 0.0)
+    for _ in 0..ROUNDS {
+        for s in make.sticks {
+            let gap = d.at[s.b].sub(d.at[s.a])
+            let far = gap.length()
+            if far < 0.00001 || far >= s.least && far <= s.most { continue }
+            let off = (far - (if far < s.least { s.least } else { s.most })) / far
+            let share = make.heavy[s.b] / (make.heavy[s.a] + make.heavy[s.b])
+            d.at[s.a] = d.at[s.a].plus(gap, off * share)
+            d.at[s.b] = d.at[s.b].plus(gap, 0.0 - off * (1.0 - share))
+        }
+        for i in 0..n { if d.at[i].z < make.thick[i] { d.at[i].z = make.thick[i] } }
+    }
+    let quick = 0.0f32
+    for i in 0..n {
+        let v = d.at[i].sub(was[i]).scale(1.0 / h)
+        // What lies on the ground hardly slides, and does not spring.
+        if d.at[i].z <= make.thick[i] + 0.002 {
+            let k = hi(1.0 - 9.0 * h, 0.0)
+            v = Vec3.new(v.x * k, v.y * k, if v.z > 0.0 { v.z * 0.3 } else { v.z })
+        }
+        // No stick throws what it holds faster than anything falls.
+        let speed = v.length()
+        if speed > 14.0 { v = v.scale(14.0 / speed) }
+        d.v[i] = v
+        quick = hi(quick, v.dot(v))
+    }
+    if quick < CALM * CALM { d.calm += h } else { d.calm = 0.0 }
+    if d.calm > 0.35 { d.rests = true; for i in 0..n { d.v[i] = Vec3 {} } }
+}
