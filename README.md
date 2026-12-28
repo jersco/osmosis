@@ -32,12 +32,13 @@ for piece in world.pieces() { draw(piece) }                        // at, turn, 
 | `blast(at, reach, out:, toward:)` | a game's rules say that it breaks here, this hard; `toward` says on which side the rubble should lie |
 | `advance(seconds)` | steps of 1/60 s; the pieces are smoothed between the last two, at any frame rate |
 | `pieces()` | one flat array of everything to draw |
+| `hits()` | what struck hard during the last `advance`: where, how fast, how heavy; for dust, sound and a shake |
 | `settled()` | nothing moves: `advance` then does nothing |
 | `fingerprint()` | one number for where everything is, to compare two machines |
 | `limits` | the most steps in an `advance`, and the most dust and chips, for a slow phone |
 
-Two things stand beside the `World`, for what a game has hundreds of. They push nothing, and only the ground and a `Solid`
-stop them:
+Two things stand beside the `World`, for what a game has hundreds of. They push nothing, and only the ground, a `Solid`
+and a `Heap` stop them:
 
 | Call | What it does |
 |---|---|
@@ -47,6 +48,8 @@ stop them:
 | `litter.advance(seconds)`, `litter.fell` | what came down just now, to leave a mark or make a sound |
 | `litter.spill(Spill { at, along, slow, fast, .. }, many, mut dice)` | many at once: splinters, sparks, clods, embers; without a way they go off all round |
 | `Solid.between(from, to, thick, high)`, `doll.advance(make, seconds, solids)`, `litter.advance(seconds, solids)` | walls and houses that both stop at and lie on; the solids feel nothing |
+| `Heap.lay_doll(doll, make)`, `heap.lay(at, turn, half)`, `heap.clear()` | what has come to rest is laid on a grid of heights, no higher than `most`; given to `advance` after the solids, the next one lies on it |
+| `heap.lets_down(doll, make)`, `doll.wake()` | what a doll lay on is gone: it is to fall on |
 | `Burst { at, reach, hard }`, `doll.blown(burst)`, `litter.blown(burst)` | something bursts, and they are thrown off from it and up |
 
 And two for what is not worth a body at all:
@@ -72,7 +75,7 @@ Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar,
 
 - Boxes and balls only: no other shapes, no height field. The ground is one flat plane; a `slope` is a slab on it.
 - No joints between blocks. A falling part of a wall comes apart into its blocks; it does not fall as one piece. Dolls
-  have sticks, but do not touch blocks or each other: only an upright `Solid` stops them.
+  have sticks, but do not touch blocks or each other: only an upright `Solid` stops them, and a `Heap` bears them.
 - No rays, no questions about what is where, no removing of a body, no saving of a world.
 - One thread.
 - Over a wide gap the upper courses of a broken wall can lean into each other and stay up as a flat arch.

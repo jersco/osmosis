@@ -176,7 +176,7 @@ test "a wall that is blasted tells of what comes down hard, and the wall beside 
     let (w, count) = wall()
     let _ = w.wall(Vec3.new(-5.0, 9.0, 0.0), Vec3.new(5.0, 9.0, 0.0), 4.0, .Stone)
     assert w.hits().len() == 0u64
-    w.blast(Vec3.new(0.0, 0.0, 1.0), 2.0, Push { toward: Vec3.new(0.0, -2.0, 0.0) })
+    w.blast(Vec3.new(0.0, 0.0, 1.0), 2.0, Push { out: 4.0, toward: Vec3.new(0.0, -4.0, 0.0) })
     let hard = 0u64
     for _ in 0..180u64 { let _ = w.advance(STEP); for h in w.hits() { hard += 1u64; assert h.speed > 3.5 && h.mass > 0.0 } }
     assert hard > 3u64

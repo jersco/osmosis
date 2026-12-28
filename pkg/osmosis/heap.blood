@@ -1,0 +1,83 @@
+/// What lies there already, so that the next one lies on it: the dead on the dead, rubble on rubble. A sparse grid of heights
+/// that dolls and litter take for the ground. Whoever has come to rest is laid on it by the game, and when somebody is
+/// taken away it is laid anew from those who are left (`Heap.clear`).
+namespace osmosis
+
+/// How wide a cell is, in meters: a body is some seven of these long.
+priv const PATCH: f32 = 0.25
+/// Cells either way from 0, 0.
+priv const HALFWAY: i64 = 1048576
+/// Nothing is lifted by more than this in a step: who falls beside a heap is let up on it, and not thrown.
+const LIFTS: f32 = 0.03
+
+pub struct Heap {
+    /// It grows no higher than this, however many lie there.
+    pub most: f32 = 0.7
+    cells: std.Map<u64, f32> = std.Map.new()
+}
+
+pub fn Heap.clear(mut h: Heap) { h.cells = std.Map.new() }
+pub fn Heap.is_flat(h: Heap) -> bool { h.cells.len() == 0u64 }
+
+priv fn cell_of(i: i64, j: i64) -> u64 { ((j + HALFWAY).to_u64() << 32u32) | (i + HALFWAY).to_u64() }
+priv fn Heap.raise(mut h: Heap, x: f32, y: f32, top: f32) {
+    let key = cell_of(std.f32.floor(x / PATCH).to_i64(), std.f32.floor(y / PATCH).to_i64())
+    let high = lo(top, h.most)
+    if high > (h.cells.get_cloned(key) ?? 0.0) { h.cells.insert(key, high) }
+}
+
+/// How high it lies at a place, evenly from the middle of one cell to that of the next.
+pub fn Heap.high(h: Heap, x: f32, y: f32) -> f32 {
+    if h.cells.len() == 0u64 { return 0.0 }
+    let (u, v) = (x / PATCH - 0.5, y / PATCH - 0.5)
+    let (fu, fv) = (std.f32.floor(u), std.f32.floor(v))
+    let (i, j, a, b) = (fu.to_i64(), fv.to_i64(), u - fu, v - fv)
+    let p = h.cells.get_cloned(cell_of(i, j)) ?? 0.0
+    let q = h.cells.get_cloned(cell_of(i + 1, j)) ?? 0.0
+    let r = h.cells.get_cloned(cell_of(i, j + 1)) ?? 0.0
+    let s = h.cells.get_cloned(cell_of(i + 1, j + 1)) ?? 0.0
+    (p * (1.0 - a) + q * a) * (1.0 - b) + (r * (1.0 - a) + s * a) * b
+}
+
+/// The ground for something whose lowest is at `low`: the heap, but no more above that than it may be lifted at once.
+fn Heap.under(h: Heap, x: f32, y: f32, low: f32) -> f32 { let high = h.high(x, y); if high <= 0.0 { 0.0 } else { hi(lo(high, low + LIFTS), 0.0) } }
+
+/// A doll that rests becomes a part of it: along each of its sticks, as thick as its points are.
+pub fn Heap.lay_doll(mut h: Heap, d: Doll, make: Make) {
+    for s in make.sticks {
+        let (a, b) = (d.at[s.a], d.at[s.b])
+        let many = (b.sub(a).length() / PATCH).to_u64() + 1
+        for k in 0..=many {
+            let t = k.to_f32() / many.to_f32()
+            let p = a.plus(b.sub(a), t)
+            let r = make.thick[s.a] + (make.thick[s.b] - make.thick[s.a]) * t
+            // On either side too, else one that lies along the edge between two cells is half as high as it is.
+            for (x, y) in [(p.x - r, p.y - r), (p.x + r, p.y - r), (p.x - r, p.y + r), (p.x + r, p.y + r)] { h.raise(x, y, p.z + r) }
+        }
+    }
+}
+
+/// And so does a stone or a shield that lies there, over all the cells whose middle it covers and the one it is on.
+pub fn Heap.lay(mut h: Heap, at: Vec3, turn: Quat, half: Vec3) {
+    let a = Axes.of(turn)
+    let top = at.z + absf(a.x.z) * half.x + absf(a.y.z) * half.y + absf(a.z.z) * half.z
+    let (rx, ry) = (absf(a.x.x) * half.x + absf(a.y.x) * half.y + absf(a.z.x) * half.z, absf(a.x.y) * half.x + absf(a.y.y) * half.y + absf(a.z.y) * half.z)
+    h.raise(at.x, at.y, top)
+    let (i0, i1) = (std.f32.floor((at.x - rx) / PATCH + 0.5).to_i64(), std.f32.floor((at.x + rx) / PATCH + 0.5).to_i64())
+    let (j0, j1) = (std.f32.floor((at.y - ry) / PATCH + 0.5).to_i64(), std.f32.floor((at.y + ry) / PATCH + 0.5).to_i64())
+    for j in j0..j1 {
+        for i in i0..i1 {
+            let (x, y) = ((i.to_f32() + 0.5) * PATCH, (j.to_f32() + 0.5) * PATCH)
+            let d = Vec3.new(x - at.x, y - at.y, 0.0)
+            // Only where it really is, for what is long lies across the cells.
+            if absf(d.dot(a.x)) <= half.x + 0.05 && absf(d.dot(a.y)) <= hi(half.y, half.z) + 0.05 { h.raise(x, y, top) }
+        }
+    }
+}
+
+/// Whether what a doll at rest lay on is gone, so that it hangs in the air: `h` without itself. Then wake it (`Doll.wake`).
+pub fn Heap.lets_down(h: Heap, d: Doll, make: Make) -> bool {
+    let least = 100.0f32
+    for i in 0..d.at.len() { let p = d.at[i]; least = lo(least, p.z - make.thick[i] - h.high(p.x, p.y)) }
+    least > 0.06
+}

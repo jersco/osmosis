@@ -1,0 +1,40 @@
+/// The dead lie on the dead and stones on stones, no higher than is allowed, and come down when what they lay on is gone.
+namespace osmosis
+
+priv fn lying(y: f32) -> (Make, Doll) {
+    let at: Vec<Vec3> = [Vec3.new(0.0, y, 1.0), Vec3.new(0.6, y, 1.0), Vec3.new(1.2, y, 1.0), Vec3.new(0.3, y + 0.2, 1.0)]
+    let make = Make { sticks: [Stick.new(0u64, 1u64, 0.6), Stick.new(1u64, 2u64, 0.6), Stick.new(0u64, 3u64, 0.36), Stick.new(1u64, 3u64, 0.36)], thick: [0.1f32, 0.1, 0.1, 0.1], heavy: [10.0f32, 10.0, 10.0, 10.0] }
+    (make, Doll.new(at, [Vec3 {} for _ in at]))
+}
+
+test "whoever falls on others comes to lie on them, and comes down when they are gone" {
+    let h = Heap {}
+    let first = 0.0f32
+    for k in 0..3u64 {
+        let (make, d) = lying(0.0)
+        for _ in 0..240u64 { d.advance(make, STEP, [], h); for v in d.v { assert v.length() < 7.0 } }
+        assert d.rests
+        if k == 0u64 { first = d.at[1u64].z } else { assert d.at[1u64].z > first + 0.12 }
+        if k == 2u64 {
+            assert !h.lets_down(d, make)
+            assert Heap {}.lets_down(d, make)
+            d.wake()
+            for _ in 0..240u64 { d.advance(make, STEP) }
+            assert d.rests && d.at[1u64].z < first + 0.02
+        }
+        h.lay_doll(d, make)
+    }
+}
+
+test "stones heap up, no higher than the heap may be, and whoever stands in one is let up slowly" {
+    let h = Heap { most: 0.5 }
+    for _ in 0..12u64 {
+        let l = Litter {}
+        l.throw(Thrown { at: Vec3.new(0.1, 0.1, 1.5), v: Vec3 {}, half: Vec3.new(0.25, 0.2, 0.1), life: 30.0 })
+        for _ in 0..200u64 { l.advance(STEP, [], h) }
+        assert l.settled()
+        h.lay(l.all[0u64].at, l.all[0u64].turn, l.all[0u64].half)
+    }
+    assert h.high(0.1, 0.1) > 0.3 && h.high(0.1, 0.1) <= 0.5 && h.high(3.0, 0.0) == 0.0
+    assert h.under(0.1, 0.1, 0.0) <= LIFTS
+}

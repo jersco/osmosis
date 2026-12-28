@@ -39,21 +39,26 @@ pub fn Doll.hit(mut d: Doll, point: u64, v: Vec3) {
     d.calm = 0.0
 }
 
-/// Lets `seconds` pass. The ground is at height zero, and `solids` stand on it.
-pub fn Doll.advance(mut d: Doll, make: Make, seconds: f32, solids: Vec<Solid> = []) {
+/// Has a doll at rest fall on, since what it lay on is gone.
+pub fn Doll.wake(mut d: Doll) { d.rests = false; d.calm = 0.0 }
+
+/// Lets `seconds` pass. The ground is at height zero, `solids` stand on it, and `heap` lies there.
+pub fn Doll.advance(mut d: Doll, make: Make, seconds: f32, solids: Vec<Solid> = [], heap: Heap = Heap {}) {
     if d.rests || d.at.len() == 0u64 { return }
     let left = clampf(seconds, 0.0, 0.1)
     let about: Vec<Solid> = if solids.len() == 0u64 { [] } else { near_solids(solids, d.at[0u64], ABOUT) }
     while left > 0.0005 {
         let h = lo(left, STEP)
         left -= h
-        d.step(make, h, about)
+        d.step(make, h, about, heap)
     }
 }
 
-priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>) {
+priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>, heap: Heap) {
     let was = d.at.clone()
     let n = d.at.len()
+    let flat = heap.is_flat()
+    let floor: Vec<f32> = [if flat { 0.0f32 } else { heap.under(d.at[i].x, d.at[i].y, d.at[i].z - make.thick[i]) } for i in 0..n]
     for i in 0..n {
         d.v[i].z -= GRAVITY * h * (1.0 - 0.75 * d.holds)
         d.v[i] = d.v[i].scale(1.0 - 0.35 * h)
@@ -70,14 +75,14 @@ priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>) {
             d.at[s.a] = d.at[s.a].plus(gap, off * share)
             d.at[s.b] = d.at[s.b].plus(gap, 0.0 - off * (1.0 - share))
         }
-        for i in 0..n { if d.at[i].z < make.thick[i] { d.at[i].z = make.thick[i] } }
+        for i in 0..n { let low = floor[i] + make.thick[i]; if d.at[i].z < low { d.at[i].z = low } }
         for s in solids { for i in 0..n { if s.out(d.at[i], make.thick[i], true) is .Some((away, deep)) { d.at[i] = d.at[i].plus(away, lo(deep, EASES_OUT)) } } }
     }
     let quick = 0.0f32
     for i in 0..n {
         let v = d.at[i].sub(was[i]).scale(1.0 / h)
         // What lies on the ground hardly slides, and does not spring.
-        if d.at[i].z <= make.thick[i] + 0.002 {
+        if d.at[i].z <= floor[i] + make.thick[i] + 0.002 {
             let k = hi(1.0 - 9.0 * h, 0.0)
             v = Vec3.new(v.x * k, v.y * k, if v.z > 0.0 { v.z * 0.3 } else { v.z })
         }

@@ -44,8 +44,8 @@ pub fn Litter.throw(mut l: Litter, t: Thrown) {
 pub fn Litter.settled(l: Litter) -> bool { for t in l.all { if !t.lies { return false } }; true }
 
 /// Lets `seconds` pass. The ground is at height zero, and `solids` stand on it. What lies on one stays there when that is
-/// told no more, until something wakes it (`Litter.blown`).
-pub fn Litter.advance(mut l: Litter, seconds: f32, solids: Vec<Solid> = []) {
+/// told no more, until something wakes it (`Litter.blown`); so does what lies on a `heap`.
+pub fn Litter.advance(mut l: Litter, seconds: f32, solids: Vec<Solid> = [], heap: Heap = Heap {}) {
     l.fell.clear()
     let gone = clampf(seconds, 0.0, 0.1)
     if gone <= 0.0 { return }
@@ -58,7 +58,7 @@ pub fn Litter.advance(mut l: Litter, seconds: f32, solids: Vec<Solid> = []) {
             let about: Vec<Solid> = if solids.len() == 0u64 { [] } else { near_solids(solids, t.at, t.v.length() * gone + t.half.length() + 0.1) }
             for _ in 0..steps {
                 let high = t.at.z
-                if t.fly(h, about) {
+                if t.fly(h, about, heap) {
                     if high > 0.0 || about.len() > 0u64 { l.fell.push(t) }
                     if t.breaks { t.age = t.life; break }
                 }
@@ -101,8 +101,8 @@ priv fn Thrown.springs_off(mut t: Thrown, n: Vec3) {
 }
 
 /// One step; says whether it struck the ground, hard enough to be heard.
-priv fn Thrown.fly(mut t: Thrown, h: f32, solids: Vec<Solid>) -> bool {
-    let floor = 0.0f32
+priv fn Thrown.fly(mut t: Thrown, h: f32, solids: Vec<Solid>, heap: Heap) -> bool {
+    let floor = if heap.is_flat() { 0.0f32 } else { heap.under(t.at.x, t.at.y, t.at.z - t.rests_at()) }
     for s in solids { floor = hi(floor, s.floor(t.at, 0.02)) }
     t.v.z -= GRAVITY * h
     t.v = t.v.scale(1.0 - t.air * h)
