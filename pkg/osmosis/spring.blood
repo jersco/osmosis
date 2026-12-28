@@ -1,0 +1,24 @@
+/// What comes after something else as if a spring drew it: a cloak after the shoulders, a blade after the hand, a beam that
+/// swings, an eye that follows. It keeps its speed when what it follows changes its mind.
+namespace osmosis
+
+@derive(Copy)
+pub struct Spring { pub at: Vec3 = Vec3 {}, pub v: Vec3 = Vec3 {} }
+
+/// So long is a step of a spring at most: longer ones would hold it back.
+priv const SHORT: f32 = STEP / 4.0
+
+/// `seconds` go by, in which it is drawn to `to`. The larger `stiff` is the sooner it is there, in about 4 / `stiff`
+/// seconds; with a `calm` of 1 it does not swing past, with less it does. No `stiff` and no `seconds` make it burst.
+pub fn Spring.goes(mut s: Spring, to: Vec3, stiff: f32, seconds: f32, calm: f32 = 1.0) {
+    let left = clampf(seconds, 0.0, 0.25)
+    if left <= 0.0 { return }
+    let steps = (left / SHORT + 0.99).to_u32()
+    let h = left / steps.to_f32()
+    let pull = stiff * stiff * h
+    let held = 1.0 / (1.0 + 2.0 * calm * stiff * h + pull * h)
+    for _ in 0..steps {
+        s.v = s.v.plus(to.sub(s.at), pull).scale(held)
+        s.at = s.at.plus(s.v, h)
+    }
+}

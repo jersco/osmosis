@@ -1,0 +1,37 @@
+/// Many things thrown at once: splinters off a door, sparks off iron, clods where something heavy comes down, embers.
+namespace osmosis
+
+/// How they are thrown. All that lies between two numbers is by chance; speeds are meters a second.
+@derive(Copy)
+pub struct Spill {
+    /// Where they come from, and how far off it to each side one may begin.
+    pub at: Vec3, pub off: f32 = 0.0
+    /// The way they go over the ground, one long, and how far each strays from it. Without a way they go off all round.
+    pub along: Vec3 = Vec3 {}, pub strays: f32 = 0.6
+    /// How fast they go over the ground, and up.
+    pub slow: f32 = 1.0, pub fast: f32 = 3.5
+    pub up: f32 = 0.6, pub high: f32 = 3.2
+    /// Half as long as the smallest and the largest are, most of them small, and how broad and thick that makes them.
+    pub small: f32 = 0.03, pub large: f32 = 0.11
+    pub shape: Vec3 = Vec3 { x: 1.0, y: 0.7, z: 0.5 }
+    /// Radians a second they turn at most.
+    pub spin: f32 = 9.0
+    /// Seconds they are there.
+    pub brief: f32 = 3.0, pub long: f32 = 7.0
+    /// As `Thrown` has them.
+    pub bounce: f32 = 0.35, pub air: f32 = 0.1, pub breaks: bool = false, pub tag: u64 = 0
+}
+
+pub fn Litter.spill(mut l: Litter, s: Spill, many: u64, mut dice: Dice) {
+    let round = s.along.dot(s.along) < 0.0001
+    for _ in 0..many {
+        let fast = s.slow + (s.fast - s.slow) * dice.roll()
+        let way = if round { dice.round() } else { Vec3.new(s.along.x + dice.sway() * s.strays, s.along.y + dice.sway() * s.strays, 0.0) }
+        let up = s.up + (s.high - s.up) * dice.roll()
+        let size = s.small + (s.large - s.small) * dice.roll() * dice.roll()
+        let at = s.at.add(Vec3.new(dice.sway(), dice.sway(), 0.0).scale(s.off))
+        let spin = Vec3.new(dice.sway(), dice.sway(), dice.sway()).scale(s.spin)
+        let life = s.brief + (s.long - s.brief) * dice.roll()
+        l.throw(Thrown { at, v: Vec3.new(way.x * fast, way.y * fast, up), spin, half: s.shape.scale(size), bounce: s.bounce, air: s.air, breaks: s.breaks, tag: s.tag, life })
+    }
+}

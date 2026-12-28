@@ -1,0 +1,28 @@
+/// The way of something through the air that only its first push and its weight decide: an arrow, a stone, a ball of fire.
+/// It is told once and asked where it is at any moment, so that it costs nothing between two pictures, and whoever throws
+/// it says when and where it comes down.
+namespace osmosis
+
+/// From where, how it was pushed, when on the caller's clock, and after how many seconds it is there.
+@derive(Copy)
+pub struct Flight { pub from: Vec3, pub v: Vec3, pub at: f64, pub secs: f32 }
+
+/// Let go at `from` so that its own weight brings it to `to` after `secs`: the longer it takes, the higher it goes.
+pub fn Flight.lobbed(from: Vec3, to: Vec3, at: f64, secs: f32) -> Flight {
+    let long = hi(secs, 0.001)
+    let v = to.sub(from).scale(1.0 / long)
+    Flight { from, v: Vec3.new(v.x, v.y, v.z + GRAVITY * long * 0.5), at, secs: long }
+}
+
+pub fn Flight.there(f: Flight, clock: f64) -> bool { clock >= f.at + f.secs.to_f64() }
+
+/// Where it is; before it is let go at its beginning, and after it is there at its end.
+pub fn Flight.place(f: Flight, clock: f64) -> Vec3 {
+    let t = f.gone(clock)
+    Vec3.new(f.from.x + f.v.x * t, f.from.y + f.v.y * t, f.from.z + (f.v.z - GRAVITY * t * 0.5) * t)
+}
+
+/// How fast it goes there, and which way.
+pub fn Flight.speed(f: Flight, clock: f64) -> Vec3 { Vec3.new(f.v.x, f.v.y, f.v.z - GRAVITY * f.gone(clock)) }
+
+priv fn Flight.gone(f: Flight, clock: f64) -> f32 { clampf((clock - f.at).to_f32(), 0.0, f.secs) }

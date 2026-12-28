@@ -134,11 +134,13 @@ fn Sym3.turned(a: Axes, d: Vec3) -> Sym3 {
 
 /// Own numbers from a seed, so that a world falls the same way every time.
 @derive(Copy)
-struct Dice { at: u64 }
+pub struct Dice { at: u64 = 0 }
+
+pub fn Dice.new(seed: u64) -> Dice { Dice { at: seed } }
 
 /// The next number from 0 up to 1.
 @overflow(wrap)
-fn Dice.roll(mut d: Dice) -> f32 {
+pub fn Dice.roll(mut d: Dice) -> f32 {
     d.at = d.at + 0x9E3779B97F4A7C15u64
     let z = d.at
     z = (z ^ (z >> 30u32)) * 0xBF58476D1CE4E5B9u64
@@ -148,4 +150,14 @@ fn Dice.roll(mut d: Dice) -> f32 {
 }
 
 /// A number from -1 to 1.
-fn Dice.sway(mut d: Dice) -> f32 { d.roll() * 2.0 - 1.0 }
+pub fn Dice.sway(mut d: Dice) -> f32 { d.roll() * 2.0 - 1.0 }
+
+/// Any way over the ground, one long.
+pub fn Dice.round(mut d: Dice) -> Vec3 {
+    for _ in 0..16u64 {
+        let v = Vec3.new(d.sway(), d.sway(), 0.0)
+        let far = v.dot(v)
+        if far <= 1.0 && far > 0.01 { return v.scale(1.0 / far.sqrt()) }
+    }
+    Vec3.new(1.0, 0.0, 0.0)
+}
