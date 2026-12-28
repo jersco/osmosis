@@ -26,11 +26,12 @@ pub fn Doll.blown(mut d: Doll, b: Burst) {
     }
 }
 
-/// Throws what lies and flies about.
+/// Throws what lies and flies about: what is thin farther than what is thick, for its weight.
 pub fn Litter.blown(mut l: Litter, b: Burst) {
     for i in 0..l.all.len() {
         let t = l.all[i]
-        let v = b.push(t.at)
+        let thin = lo(t.half.x, lo(t.half.y, t.half.z))
+        let v = b.push(t.at).scale(clampf((0.05 / hi(thin, 0.001)).sqrt(), 0.5, 1.6))
         let much = v.length()
         if much < 0.6 { continue }
         t.v = t.v.add(v)

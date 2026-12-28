@@ -1,0 +1,36 @@
+/// What a battle has much of: litter thrown into a full heap, and dolls that fall among walls.
+namespace bench
+
+priv fn walls(many: u64) -> Vec<osmosis.Solid> {
+    [osmosis.Solid.between(osmosis.Vec3.new(k.to_f32() * 4.0 - 20.0, -6.0, 0.0), osmosis.Vec3.new(k.to_f32() * 4.0 - 20.0, 6.0, 0.0), 1.0, 3.0) for k in 0..many]
+}
+
+priv fn doll(x: f32) -> osmosis.Doll {
+    osmosis.Doll.new([osmosis.Vec3.new(x + (k % 3u64).to_f32() * 0.2, (k / 3u64).to_f32() * 0.2, 1.0 + (k % 2u64).to_f32() * 0.4) for k in 0..9u64], [osmosis.Vec3.new(4.0, 1.0, 2.0) for _ in 0..9u64])
+}
+
+/// Milliseconds of: 200 pieces thrown into a full litter of 640; a step of that litter; a step of 100 dolls. The last two
+/// with so many walls about them.
+fn loose(many: u64) -> str {
+    let make = osmosis.Make { sticks: [osmosis.Stick { a, b: a + 1u64, least: 0.1, most: 0.4 } for a in 0..8u64], thick: [0.07f32 for _ in 0..9u64], heavy: [9.0f32 for _ in 0..9u64] }
+    let solids = walls(many)
+    let l = osmosis.Litter { most: 640u64 }
+    let dice = osmosis.Dice.new(3u64)
+    let spill = osmosis.Spill { at: osmosis.Vec3.new(0.0, 0.0, 1.0), brief: 60.0, long: 60.0, fast: 9.0, off: 3.0 }
+    l.spill(spill, 640u64, mut dice)
+    let dolls: Vec<osmosis.Doll> = [doll(k.to_f32() * 0.3 - 15.0) for k in 0..100u64]
+    let (threw, flew, fell) = (0u64, 0u64, 0u64)
+    for _ in 0..60u64 {
+        let a = std.perf.now_ns()
+        l.spill(spill, 200u64, mut dice)
+        let b = std.perf.now_ns()
+        l.advance(osmosis.STEP, solids)
+        let c = std.perf.now_ns()
+        for k in 0..dolls.len() { dolls[k].advance(make, osmosis.STEP, solids) }
+        let d = std.perf.now_ns()
+        threw += b - a
+        flew += c - b
+        fell += d - c
+    }
+    "loose, $many walls: 200 thrown ${ms(threw / 60u64)} ms, 640 litter ${ms(flew / 60u64)} ms, 100 dolls ${ms(fell / 60u64)} ms\n"
+}

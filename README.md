@@ -33,7 +33,8 @@ for piece in world.pieces() { draw(piece) }                        // at, turn, 
 | `fingerprint()` | one number for where everything is, to compare two machines |
 | `limits` | the most steps in an `advance`, and the most dust and chips, for a slow phone |
 
-Two things stand beside the `World`, for what a game has hundreds of. They push nothing, and only the ground stops them:
+Two things stand beside the `World`, for what a game has hundreds of. They push nothing, and only the ground and a `Solid`
+stop them:
 
 | Call | What it does |
 |---|---|
@@ -41,7 +42,16 @@ Two things stand beside the `World`, for what a game has hundreds of. They push 
 | `doll.advance(make, seconds)` | `Make` has the sticks between the points, how thick and how heavy they are; one serves all dolls of a kind |
 | `Litter.throw(Thrown { at, v, spin, half, .. })` | a helmet, a splinter, a drop: it flies, springs, rolls and comes to lie on its flat side |
 | `litter.advance(seconds)`, `litter.fell` | what came down just now, to leave a mark or make a sound |
+| `litter.spill(Spill { at, along, slow, fast, .. }, many, mut dice)` | many at once: splinters, sparks, clods, embers; without a way they go off all round |
+| `Solid.between(from, to, thick, high)`, `doll.advance(make, seconds, solids)`, `litter.advance(seconds, solids)` | walls and houses that both stop at and lie on; the solids feel nothing |
 | `Burst { at, reach, hard }`, `doll.blown(burst)`, `litter.blown(burst)` | something bursts, and they are thrown off from it and up |
+
+And two for what is not worth a body at all:
+
+| Call | What it does |
+|---|---|
+| `Flight.lobbed(from, to, at, seconds)`, `flight.place(clock)`, `speed(clock)`, `there(clock)` | an arrow or a stone whose way is known when it is let go: it comes down where and when it was told to |
+| `spring.goes(to, stiff, seconds, calm:)` | what comes after something else: a cloak, a blade, a camera; with a `calm` under 1 it swings past |
 
 Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar, overhang })`.
 
@@ -59,7 +69,7 @@ Materials are `.Stone`, `.Wood` and `.Own(Stuff { density, grip, bounce, mortar,
 
 - Boxes and balls only: no other shapes, no height field, no slopes. The ground is one flat plane.
 - No joints between blocks. A falling part of a wall comes apart into its blocks; it does not fall as one piece. Dolls
-  have sticks, but do not touch blocks or each other.
+  have sticks, but do not touch blocks or each other: only an upright `Solid` stops them.
 - No rays, no questions about what is where, no removing of a body, no saving of a world.
 - One thread.
 - Over a wide gap the upper courses of a broken wall can lean into each other and stay up as a flat arch.
@@ -77,6 +87,9 @@ Measured on an Apple Silicon Mac, 300 steps of 1/60 s, the middle of three runs 
 | 200 loose blocks hit by a ball | 0.30 / 0.95 / 1.0 ms | 0.33 / 1.1 / 2.5 ms |
 | a standing wall of 200 blocks hit by a ball | 0.07 / 0.26 / 0.28 ms | 0.08 / 0.28 / 0.30 ms |
 | 1,000 blocks at rest | 0 ms | 0 ms |
+
+Loose things, natively, a step each: 640 pieces of litter 0.005 ms, among 12 walls 0.03 ms; 100 dolls 0.02 ms, among 12
+walls 0.1 ms; 200 pieces thrown into a litter that is full, 0.002 ms.
 
 The browser's slowest step is the very first, while it still makes the code ready; every later one took less than 1.3 ms.
 The wasm memory is 23 MB. A web build grows by about 107 KB (53 KB gzipped), or 88 KB (46 KB) with `--opt z`, the

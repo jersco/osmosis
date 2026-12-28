@@ -1,0 +1,67 @@
+/// What is thrown comes down where it was meant to, stops at walls, and follows as a spring does.
+namespace osmosis
+
+test "what is lobbed is there when it was said to be, and goes higher the longer it takes" {
+    let (from, to) = (Vec3.new(1.0, 2.0, 1.5), Vec3.new(9.0, -3.0, 0.5))
+    let f = Flight.lobbed(from, to, 10.0, 1.5)
+    assert f.place(9.0).sub(from).length() < 0.001 && f.place(11.5).sub(to).length() < 0.001 && f.place(20.0).sub(to).length() < 0.001
+    assert !f.there(11.4) && f.there(11.5)
+    assert f.speed(10.0).z > 0.0 && f.speed(11.5).z < 0.0
+    assert Flight.lobbed(from, to, 10.0, 3.0).place(11.5).z > f.place(10.75).z
+}
+
+test "a full litter lets the oldest go" {
+    let l = Litter { most: 3u64 }
+    for tag in 1u64..=5u64 { l.throw(Thrown { at: Vec3.new(0.0, 0.0, 1.0), v: Vec3 {}, tag }); l.advance(STEP) }
+    let tags: Vec<u64> = [t.tag for t in l.all]
+    assert tags.len() == 3u64 && tags.contains(3u64) && tags.contains(4u64) && tags.contains(5u64)
+}
+
+test "a spill goes the way it is told, and off all round without one" {
+    let l = Litter {}
+    let dice = Dice.new(5u64)
+    l.spill(Spill { at: Vec3.new(0.0, 0.0, 1.0), along: Vec3.new(1.0, 0.0, 0.0) }, 40u64, mut dice)
+    for t in l.all { assert t.v.x > 0.0 && t.v.z >= 0.6 && t.half.x >= 0.03 && t.half.x <= 0.11 }
+    let round = Litter {}
+    round.spill(Spill { at: Vec3 {}, slow: 2.0, fast: 2.0 }, 200u64, mut dice)
+    let sum = Vec3 {}
+    for t in round.all { assert absf(t.v.x * t.v.x + t.v.y * t.v.y - 4.0) < 0.01; sum = sum.add(t.v) }
+    assert absf(sum.x) + absf(sum.y) < 80.0
+}
+
+test "nothing thrown goes through a wall, and what comes down on one lies there" {
+    let wall: Vec<Solid> = [Solid.between(Vec3.new(3.0, -4.0, 0.0), Vec3.new(3.0, 4.0, 0.0), 1.0, 2.0)]
+    let l = Litter {}
+    let dice = Dice.new(9u64)
+    l.spill(Spill { at: Vec3.new(0.0, 0.0, 1.0), along: Vec3.new(1.0, 0.0, 0.0), strays: 0.2, slow: 4.0, fast: 12.0, up: 0.0, high: 1.0, long: 30.0, brief: 30.0 }, 60u64, mut dice)
+    l.throw(Thrown { at: Vec3.new(3.0, 1.0, 3.0), v: Vec3 {}, half: Vec3.new(0.2, 0.2, 0.05), tag: 9u64, life: 30.0 })
+    for _ in 0..300u64 { l.advance(STEP, wall); for t in l.all { assert t.tag == 9u64 || t.at.x < 2.5 } }
+    for t in l.all { if t.tag == 9u64 { assert t.lies && t.at.z > 2.0 && t.at.z < 2.1 } }
+}
+
+test "a doll thrown against a wall stops at it, falls and rests" {
+    let at: Vec<Vec3> = [Vec3.new(0.0, 0.15, 1.4), Vec3.new(0.0, -0.15, 1.4), Vec3.new(0.0, 0.0, 0.9)]
+    let make = Make { sticks: [Stick.new(0u64, 1u64, 0.3), Stick.new(0u64, 2u64, 0.522), Stick.new(1u64, 2u64, 0.522)], thick: [0.1f32, 0.1, 0.1], heavy: [10.0f32, 10.0, 10.0] }
+    let wall: Vec<Solid> = [Solid.between(Vec3.new(1.5, -4.0, 0.0), Vec3.new(1.5, 4.0, 0.0), 1.0, 3.0)]
+    let d = Doll.new(at, [Vec3.new(9.0, 0.0, 1.0) for _ in at])
+    for _ in 0..360u64 { d.advance(make, STEP, wall); for p in d.at { assert p.x < 1.0 && p.z > 0.09 } }
+    assert d.rests && d.at[0u64].x > 0.2
+    // One that begins within it is let out and not shot out.
+    let stuck = Doll.new([p.plus(Vec3.new(1.0, 0.0, 0.0), 1.2) for p in at], [Vec3 {} for _ in at])
+    for _ in 0..360u64 { stuck.advance(make, STEP, wall); for v in stuck.v { assert v.length() < 7.0 } }
+    assert stuck.at[0u64].x < 1.0
+}
+
+test "a spring comes to rest where it is drawn, and swings past only when it is not calm" {
+    let to = Vec3.new(1.0, 0.0, 0.0)
+    for (calm, past) in [(1.0f32, false), (0.3f32, true)] {
+        let s = Spring {}
+        let most = 0.0f32
+        for _ in 0..120u64 { s.goes(to, 14.0, STEP, calm); most = hi(most, s.at.x) }
+        assert s.at.sub(to).length() < 0.01
+        assert (most > 1.05) == past
+    }
+    let rough = Spring {}
+    for _ in 0..50u64 { rough.goes(to, 400.0, 0.2) }
+    assert rough.at.sub(to).length() < 0.01
+}

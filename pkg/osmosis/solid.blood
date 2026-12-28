@@ -1,0 +1,51 @@
+/// What stands in the way of dolls and litter: a house, a length of wall, a cart. They stop at its sides and lie on top of
+/// it; it feels nothing of them. What is to fall itself is a wall or a block of a `World`.
+namespace osmosis
+
+/// An upright box: its middle, half its size along its own ways, and which way over the ground, one long, its first one lies.
+@derive(Copy)
+pub struct Solid { pub at: Vec3, pub half: Vec3, pub along: Vec3 = Vec3 { x: 1.0, y: 0.0, z: 0.0 } }
+
+/// A box as long as the way from `from` to `to` on the ground, `thick` through and `high`: a length of wall.
+pub fn Solid.between(from: Vec3, to: Vec3, thick: f32, high: f32) -> Solid {
+    let gap = Vec3.new(to.x - from.x, to.y - from.y, 0.0)
+    let far = gap.length()
+    Solid {
+        at: Vec3.new((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, high * 0.5), half: Vec3.new(far * 0.5, thick * 0.5, high * 0.5)
+        along: if far > 0.0001 { gap.scale(1.0 / far) } else { Vec3.new(1.0, 0.0, 0.0) }
+    }
+}
+
+/// The solids that something at `p` can come up against within `reach`.
+fn near_solids(all: Vec<Solid>, p: Vec3, reach: f32) -> Vec<Solid> { [s for s in all if s.near(p, reach)] }
+
+priv fn Solid.near(s: Solid, p: Vec3, reach: f32) -> bool {
+    let (x, y) = s.inside(p)
+    absf(x) < s.half.x + reach && absf(y) < s.half.y + reach && p.z < s.at.z + s.half.z + reach
+}
+
+/// A place by its own two ways over the ground.
+priv fn Solid.inside(s: Solid, p: Vec3) -> (f32, f32) {
+    let d = p.sub(s.at)
+    (d.x * s.along.x + d.y * s.along.y, d.y * s.along.x - d.x * s.along.y)
+}
+
+/// How high its top is for something `thick` that was over it at `p`; the ground for all else.
+fn Solid.floor(s: Solid, p: Vec3, thick: f32) -> f32 {
+    let (x, y) = s.inside(p)
+    let top = s.at.z + s.half.z
+    if absf(x) <= s.half.x && absf(y) <= s.half.y && p.z + thick >= top { top } else { 0.0 }
+}
+
+/// How far, and which way, something `thick` about `p` is to be moved to be out of it over the nearest side; nothing when it
+/// is not in it. `tops` says that it may also go out over the top.
+fn Solid.out(s: Solid, p: Vec3, thick: f32, tops: bool) -> Option<(Vec3, f32)> {
+    let (x, y) = s.inside(p)
+    let over = s.at.z + s.half.z + thick - p.z
+    let (dx, dy) = (s.half.x + thick - absf(x), s.half.y + thick - absf(y))
+    if dx <= 0.0 || dy <= 0.0 || over <= 0.0 { return .None }
+    if tops && over < dx && over < dy { return .Some((Vec3.new(0.0, 0.0, 1.0), over)) }
+    if dx < dy { let k: f32 = if x < 0.0 { -1.0 } else { 1.0 }; return .Some((Vec3.new(s.along.x * k, s.along.y * k, 0.0), dx)) }
+    let k: f32 = if y < 0.0 { -1.0 } else { 1.0 }
+    .Some((Vec3.new(0.0 - s.along.y * k, s.along.x * k, 0.0), dy))
+}

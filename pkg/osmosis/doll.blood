@@ -1,5 +1,5 @@
 /// Whoever falls: a body of a few points that sticks hold together, thrown by a blow, bent over what it falls on, and
-/// still in the end. It does not push the blocks of a `World`: a game has hundreds of them at once, and each costs less
+/// still in the end. A `Solid` stops it, but it does not push the blocks of a `World`: a game has hundreds of them at once, and each costs less
 /// than one block does.
 namespace osmosis
 
@@ -25,6 +25,10 @@ pub struct Doll {
 priv const ROUNDS: u64 = 7
 /// A doll that is slower than this, in meters a second, is about to rest.
 priv const CALM: f32 = 0.10
+/// No doll reaches farther than this from its first point, in meters, with the way it makes in one `advance`.
+priv const ABOUT: f32 = 4.0
+/// A stick pulls a point no farther out of a solid at once.
+priv const EASES_OUT: f32 = 0.08
 
 pub fn Doll.new(at: Vec<Vec3>, v: Vec<Vec3>) -> Doll { Doll { at: at.clone(), v: v.clone() } }
 
@@ -35,18 +39,19 @@ pub fn Doll.hit(mut d: Doll, point: u64, v: Vec3) {
     d.calm = 0.0
 }
 
-/// Lets `seconds` pass. The ground is at height zero.
-pub fn Doll.advance(mut d: Doll, make: Make, seconds: f32) {
-    if d.rests { return }
+/// Lets `seconds` pass. The ground is at height zero, and `solids` stand on it.
+pub fn Doll.advance(mut d: Doll, make: Make, seconds: f32, solids: Vec<Solid> = []) {
+    if d.rests || d.at.len() == 0u64 { return }
     let left = clampf(seconds, 0.0, 0.1)
+    let about: Vec<Solid> = if solids.len() == 0u64 { [] } else { near_solids(solids, d.at[0u64], ABOUT) }
     while left > 0.0005 {
         let h = lo(left, STEP)
         left -= h
-        d.step(make, h)
+        d.step(make, h, about)
     }
 }
 
-priv fn Doll.step(mut d: Doll, make: Make, h: f32) {
+priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>) {
     let was = d.at.clone()
     let n = d.at.len()
     for i in 0..n {
@@ -66,6 +71,7 @@ priv fn Doll.step(mut d: Doll, make: Make, h: f32) {
             d.at[s.b] = d.at[s.b].plus(gap, 0.0 - off * (1.0 - share))
         }
         for i in 0..n { if d.at[i].z < make.thick[i] { d.at[i].z = make.thick[i] } }
+        for s in solids { for i in 0..n { if s.out(d.at[i], make.thick[i], true) is .Some((away, deep)) { d.at[i] = d.at[i].plus(away, lo(deep, EASES_OUT)) } } }
     }
     let quick = 0.0f32
     for i in 0..n {
@@ -74,6 +80,13 @@ priv fn Doll.step(mut d: Doll, make: Make, h: f32) {
         if d.at[i].z <= make.thick[i] + 0.002 {
             let k = hi(1.0 - 9.0 * h, 0.0)
             v = Vec3.new(v.x * k, v.y * k, if v.z > 0.0 { v.z * 0.3 } else { v.z })
+        }
+        // Nor does it spring off what stands there, even when it began in it.
+        for s in solids {
+            let .Some((away, _)) = s.out(d.at[i], make.thick[i] + 0.004, true) else { continue }
+            let off = v.dot(away)
+            if off > 0.3 { v = v.plus(away, 0.3 - off) }
+            v = v.scale(hi(1.0 - 4.0 * h, 0.0))
         }
         // No stick throws what it holds faster than anything falls.
         let speed = v.length()

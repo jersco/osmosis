@@ -1,6 +1,6 @@
 /// What is torn loose and thrown about: a helmet, a shield, a splinter, a drop. Each flies, tumbles, springs, slides and
-/// comes to lie on its flat side. They push nothing and nothing pushes them but the ground and the air, so that hundreds
-/// cost little; what is to push others is a block of a `World`.
+/// comes to lie on its flat side. They push nothing, and nothing stops them but the ground, the air and a `Solid`, so that
+/// hundreds cost little; what is to push others is a block of a `World`.
 namespace osmosis
 
 @derive(Copy)
@@ -28,18 +28,24 @@ pub struct Litter {
     pub fell: Vec<Thrown> = []
     /// As many as there may be: then the oldest go.
     pub most: u64 = 400
+    /// Where the oldest is once it is full; those before it are the newest.
+    oldest: u64 = 0
 }
 
 pub fn Litter.throw(mut l: Litter, t: Thrown) {
-    if l.all.len() >= l.most { l.all = [l.all[k] for k in 1..l.all.len()] }
-    l.all.push(t)
+    if l.most == 0u64 { return }
+    if l.all.len() < l.most { l.all.push(t); return }
+    if l.oldest >= l.all.len() { l.oldest = 0 }
+    l.all[l.oldest] = t
+    l.oldest += 1
 }
 
 /// Whether nothing flies any more.
 pub fn Litter.settled(l: Litter) -> bool { for t in l.all { if !t.lies { return false } }; true }
 
-/// Lets `seconds` pass. The ground is at height zero.
-pub fn Litter.advance(mut l: Litter, seconds: f32) {
+/// Lets `seconds` pass. The ground is at height zero, and `solids` stand on it. What lies on one stays there when that is
+/// told no more, until something wakes it (`Litter.blown`).
+pub fn Litter.advance(mut l: Litter, seconds: f32, solids: Vec<Solid> = []) {
     l.fell.clear()
     let gone = clampf(seconds, 0.0, 0.1)
     if gone <= 0.0 { return }
@@ -49,15 +55,23 @@ pub fn Litter.advance(mut l: Litter, seconds: f32) {
         let t = l.all[i]
         t.age += gone
         if !t.lies {
+            let about: Vec<Solid> = if solids.len() == 0u64 { [] } else { near_solids(solids, t.at, t.v.length() * gone + t.half.length() + 0.1) }
             for _ in 0..steps {
                 let high = t.at.z
-                if t.fly(h) {
-                    if high > 0.0 { l.fell.push(t) }
+                if t.fly(h, about) {
+                    if high > 0.0 || about.len() > 0u64 { l.fell.push(t) }
                     if t.breaks { t.age = t.life; break }
                 }
             }
         }
         l.all[i] = t
+    }
+    if !(for t in l.all { if t.age >= t.life { break true } } else { false }) { return }
+    if l.oldest > 0u64 {
+        // The oldest first again, as there will be room at the end.
+        let n = l.all.len()
+        l.all = [l.all[(l.oldest + k) % n] for k in 0..n]
+        l.oldest = 0
     }
     l.all.retain { t => t.age < t.life }
 }
@@ -68,20 +82,41 @@ priv fn Thrown.rests_at(t: Thrown) -> f32 {
     absf(a.x.z) * t.half.x + absf(a.y.z) * t.half.y + absf(a.z.z) * t.half.z
 }
 
+/// It springs off the side of a solid and tumbles.
+priv fn Thrown.stops_at(mut t: Thrown, s: Solid) {
+    // What is over the top is the floor's.
+    if s.floor(t.at, 0.02) > 0.0 { return }
+    let thin = hi(lo(t.half.x, lo(t.half.y, t.half.z)), 0.005)
+    let .Some((n, _)) = s.out(t.at, thin, false) else { return }
+    let a = Axes.of(t.turn)
+    let thick = hi(absf(a.x.dot(n)) * t.half.x + absf(a.y.dot(n)) * t.half.y + absf(a.z.dot(n)) * t.half.z, thin)
+    if s.out(t.at, thick, false) is .Some((_, deep)) { t.at = t.at.plus(n, deep) }
+    t.springs_off(n)
+}
+priv fn Thrown.springs_off(mut t: Thrown, n: Vec3) {
+    let into = t.v.dot(n)
+    if into >= 0.0 { return }
+    t.v = t.v.plus(n, 0.0 - into).scale(0.7).plus(n, 0.0 - into * t.bounce)
+    t.spin = t.spin.scale(0.6).plus(n.cross(Vec3.new(0.0, 0.0, 1.0)), into * 1.5)
+}
+
 /// One step; says whether it struck the ground, hard enough to be heard.
-priv fn Thrown.fly(mut t: Thrown, h: f32) -> bool {
+priv fn Thrown.fly(mut t: Thrown, h: f32, solids: Vec<Solid>) -> bool {
+    let floor = 0.0f32
+    for s in solids { floor = hi(floor, s.floor(t.at, 0.02)) }
     t.v.z -= GRAVITY * h
     t.v = t.v.scale(1.0 - t.air * h)
     t.at = t.at.plus(t.v, h)
     t.turn = spun(t.turn, t.spin, h)
-    let low = t.rests_at()
+    for s in solids { t.stops_at(s) }
+    let low = floor + t.rests_at()
     if t.at.z > low { return false }
     t.at.z = low
     let hard = t.v.z < -0.9
     if hard {
         t.v = Vec3.new(t.v.x * 0.62, t.v.y * 0.62, t.v.z * (0.0 - t.bounce))
         // It rolls over the way it goes.
-        let r = hi(low, 0.03)
+        let r = hi(low - floor, 0.03)
         t.spin = Vec3.new(0.0 - t.v.y / r, t.v.x / r, t.spin.z).scale(0.45)
         return true
     }

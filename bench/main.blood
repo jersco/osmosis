@@ -38,7 +38,7 @@ priv fn field(falls: bool) -> osmosis.World {
     w
 }
 
-priv fn ms(ns: u64) -> f32 { (ns / 1000u64).to_f32() / 1000.0 }
+fn ms(ns: u64) -> f32 { (ns / 1000u64).to_f32() / 1000.0 }
 
 priv fn time(name: str, mut w: osmosis.World, tick: bool) -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
     let times: Vec<u64> = Vec.with_capacity<u64>(STEPS)
@@ -64,6 +64,8 @@ pub fn run(tick: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
     out.push(time("wall", mut b, tick)?)
     out.push(time("thousand-and-one-falling", mut c, tick)?)
     out.push(time("thousand-at-rest", mut d, tick)?)
+    out.push(loose(0u64))
+    out.push(loose(12u64))
     std.sys.Stdio.write_out(std.bytes.of_str(out))?
 }
 
