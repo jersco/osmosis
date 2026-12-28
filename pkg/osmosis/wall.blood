@@ -14,6 +14,8 @@ priv const LONG: f32 = 1.0
 priv const HIGH: f32 = 0.5
 priv const THICK: f32 = 0.5
 priv const UNHELD: u32 = 1000
+/// As many hits are told of one `advance`.
+const HITS: u64 = 32
 
 /// How a block hangs in its wall. The bonds stay when a block falls for want of support, so that the blocks of one
 /// fallen chunk can still be told from those that were knocked out one by one.
@@ -33,6 +35,8 @@ struct Bond {
 struct Wall {
     blocks: Vec<Bond>,
     overhang: u32,
+    /// It has lost a block since it was last looked through for those that lost their way down.
+    shaken: bool = false,
 }
 
 /// A wall on the ground from `from` to `to` (their heights are not looked at), of blocks about a meter long and half a
@@ -63,6 +67,8 @@ pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Mat
             let block = Body.solid(Vec3.new(mid.x, mid.y, (r.to_f32() + 0.5) * HIGH), half, false, material, .Held)
             block.turn = turn
             block.was_turn = turn
+            block.wall = w.walls.len().to_u32()
+            block.brick = wall.blocks.len().to_u32()
             let body = add_body(mut w, block) + 1
             let bond = Bond {
                 body,
@@ -96,6 +102,8 @@ pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Mat
 /// Frees every block that has lost its way to the ground.
 priv fn settle_walls(mut w: World) {
     for n in 0..w.walls.len() {
+        if !w.walls[n].shaken { continue }
+        w.walls[n].shaken = false
         let count = w.walls[n].blocks.len()
         // How far each block's weight must be carried sideways to reach the ground; course by course from the bottom.
         w.hang.clear()
@@ -178,7 +186,10 @@ priv fn strikes(mut w: World) {
         if fast <= 0.0 { continue }
         let push = mover.mass * fast
         // Dust where something comes down hard.
-        if fast > 3.5 && mover.floor == false && c.p[0].push == 0.0 { puff(mut w, at, push * 0.25) }
+        if fast > 3.5 && mover.floor == false && c.p[0].push == 0.0 {
+            puff(mut w, at, push * 0.25)
+            if w.struck.len() < HITS { w.struck.push(Hit { at, speed: fast, mass: mover.mass }) }
+        }
         if other.state == .Held && push > other.stuff.mortar {
             knock(mut w, stood)
             puff(mut w, at, push)
@@ -218,11 +229,8 @@ fn World.crack(mut w: World) {
 /// A block loses its mortar and is free.
 priv fn knock(mut w: World, body: u64) {
     if w.bodies[body].state != .Held { return }
-    for n in 0..w.walls.len() {
-        for k in 0..w.walls[n].blocks.len() {
-            if w.walls[n].blocks[k].body == body { w.walls[n].blocks[k].struck = true }
-        }
-    }
+    let b = w.bodies[body]
+    w.walls[b.wall.to_u64()].blocks[b.brick.to_u64()].struck = true
     free_body(mut w, body)
 }
 

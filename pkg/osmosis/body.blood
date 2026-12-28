@@ -58,6 +58,10 @@ pub struct Piece {
     pub number: u32,
 }
 
+/// Something struck something hard in the last `advance`: where, how fast, and how heavy what came was. For dust and sound.
+@derive(Copy, Eq)
+pub struct Hit { pub at: Vec3, pub speed: f32, pub mass: f32 }
+
 /// Whether a body moves, and if not, what would make it.
 @derive(Copy, Eq)
 enum State {
@@ -100,6 +104,9 @@ struct Body {
     under_low: Vec3 = Vec3 {},
     under_high: Vec3 = Vec3 {},
     cells: Cells = Cells {},
+    /// Of a block of a wall: which wall, and its place in it.
+    wall: u32 = 0,
+    brick: u32 = 0,
 }
 
 /// How far the body's furthest point may get in one step.

@@ -40,6 +40,7 @@ pub struct World {
     /// How far each block of a wall hangs out, while it is being worked out.
     priv hang: Vec<u32>,
     priv crumbs: Vec<Crumb>,
+    priv struck: Vec<Hit>,
     /// The number of the next chip or cloud: far above any body's.
     priv born: u32,
     priv dice: Dice,
@@ -66,6 +67,7 @@ pub fn World.new(seed: u64) -> World {
         waking: [],
         hang: [],
         crumbs: [],
+        struck: [],
         born: 0x4000_0000,
         dice: Dice { at: seed },
         ahead: 0.0,
@@ -97,6 +99,7 @@ priv fn room(mut w: World, bodies: u64) {
     w.grid.who.reserve(all * 32)
     w.grid.next.reserve(all * 32)
     w.pieces.reserve(all + w.limits.dust.to_u64() + w.limits.chips.to_u64())
+    w.struck.reserve(HITS)
     w.crumbs.reserve(w.limits.dust.to_u64() + w.limits.chips.to_u64())
 }
 
@@ -181,6 +184,7 @@ pub fn World.settled(w: World) -> bool {
 /// Lets `seconds` pass, in steps of one sixtieth, and lays out the pieces between the last two of them so that they
 /// move smoothly at any frame rate. Says how many steps it took.
 pub fn World.advance(mut w: World, seconds: f32) -> u32 {
+    w.struck.clear()
     if w.settled() {
         w.ahead = 0.0
         if w.stale { w.paint(1.0) }
@@ -202,6 +206,9 @@ pub fn World.advance(mut w: World, seconds: f32) -> u32 {
 /// Everything to draw, as one flat array: first the blocks and balls in the order they were made (their numbers index
 /// it), then chips and dust. It is laid out anew by `advance`.
 pub fn World.pieces(w: World) -> [Piece] { w.pieces.view_of() }
+
+/// What struck hard in the last `advance`, the first `HITS` of it.
+pub fn World.hits(w: World) -> [Hit] { w.struck.view_of() }
 
 priv fn World.paint(mut w: World, alpha: f32) {
     w.pieces.clear()
@@ -427,7 +434,10 @@ priv fn loosen(mut w: World, i: u64) {
     if state == .Anchored || state == .Moving { return }
     // A block leaves its mortar behind. Without that room, blocks that lost what was under them wedge into a flat arch
     // and hang there.
-    if state == .Held { w.bodies[i].half.x = w.bodies[i].half.x * CRUMBLED }
+    if state == .Held {
+        w.bodies[i].half.x = w.bodies[i].half.x * CRUMBLED
+        w.walls[w.bodies[i].wall.to_u64()].shaken = true
+    }
     w.bodies[i].state = .Moving
     w.bodies[i].slow = 0
     w.bodies[i].dp = Vec3 {}
