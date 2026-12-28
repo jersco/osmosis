@@ -8,7 +8,7 @@ It is young: what is below works and is tested, and no game has been built on it
 ## Use it
 
 ```sh
-blood pkg add github:jersco/osmosis@v0.3.0 --name=osmosis --path=pkg/osmosis
+blood pkg add github:jersco/osmosis@v0.4.0 --name=osmosis --path=pkg/osmosis
 ```
 
 ```blood
