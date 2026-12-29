@@ -7,8 +7,9 @@ namespace osmosis
 @derive(Copy)
 pub struct Stick { pub a: u64, pub b: u64, pub least: f32, pub most: f32 }
 
-/// What all dolls of a kind are made of: the sticks, and how thick each point is and how heavy.
-pub struct Make { pub sticks: Vec<Stick>, pub thick: Vec<f32>, pub heavy: Vec<f32> }
+/// What all dolls of a kind are made of: the sticks, and how thick each point is and how heavy. And the pairs of points
+/// that muscles keep as they are for as long as there is any strength in them, as head and hip, or shoulder and foot.
+pub struct Make { pub sticks: Vec<Stick>, pub thick: Vec<f32>, pub heavy: Vec<f32>, pub tone: Vec<(u64, u64)> = [] }
 
 /// A stick as long as it is.
 pub fn Stick.new(a: u64, b: u64, long: f32) -> Stick { Stick { a, b, least: long, most: long } }
@@ -17,8 +18,11 @@ pub struct Doll {
     pub at: Vec<Vec3>, pub v: Vec<Vec3>
     /// Seconds it has hardly moved, and whether it has come to rest: then `advance` does nothing.
     calm: f32 = 0.0, pub rests: bool = false
-    /// How much of itself it still holds up, from 1 to 0: whoever is struck does not turn to rags at once.
-    pub holds: f32 = 0.0
+    /// How much strength is left in it, from 1 to 0, and how far apart the pairs of `Make.tone` were when it was struck:
+    /// `tenses` sets both.
+    pub holds: f32 = 0.0, held: Vec<f32> = []
+    /// Where its points were a step ago.
+    was: Vec<Vec3> = []
 }
 
 /// How often the sticks are gone through in a step.
@@ -27,6 +31,9 @@ priv const ROUNDS: u64 = 7
 priv const CALM: f32 = 0.10
 /// No doll reaches farther than this from its first point, in meters, with the way it makes in one `advance`.
 priv const ABOUT: f32 = 4.0
+/// How much of the strength in a doll goes in a second, and what share of what a pair is off by it takes back in a round.
+priv const TIRES: f32 = 1.5
+priv const PULLS: f32 = 0.45
 /// A stick pulls a point no farther out of a solid at once.
 priv const EASES_OUT: f32 = 0.08
 
@@ -37,6 +44,13 @@ pub fn Doll.hit(mut d: Doll, point: u64, v: Vec3) {
     d.v[point] = d.v[point].add(v)
     d.rests = false
     d.calm = 0.0
+}
+
+/// It keeps the shape it has now, with so much strength (`holds`, 1 to 0) and less and less: whoever is struck goes over as
+/// they stood, and does not turn to rags at once. It falls no slower for that, and is thrown no farther.
+pub fn Doll.tenses(mut d: Doll, make: Make, holds: f32) {
+    d.holds = holds
+    d.held = [d.at[b].sub(d.at[a]).length() for (a, b) in make.tone]
 }
 
 /// Has a doll at rest fall on, since what it lay on is gone.
@@ -55,32 +69,38 @@ pub fn Doll.advance(mut d: Doll, make: Make, seconds: f32, solids: Vec<Solid> = 
 }
 
 priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>, heap: Heap) {
-    let was = d.at.clone()
     let n = d.at.len()
+    d.was.clear()
+    for p in d.at { d.was.push(p) }
     let flat = heap.is_flat()
     let floor: Vec<f32> = [if flat { 0.0f32 } else { heap.under(d.at[i].x, d.at[i].y, d.at[i].z - make.thick[i]) } for i in 0..n]
     for i in 0..n {
-        d.v[i].z -= GRAVITY * h * (1.0 - 0.75 * d.holds)
+        d.v[i].z -= GRAVITY * h
         d.v[i] = d.v[i].scale(1.0 - 0.35 * h)
         d.at[i] = d.at[i].plus(d.v[i], h)
     }
-    d.holds = hi(d.holds - 3.2 * h, 0.0)
+    d.holds = hi(d.holds - TIRES * h, 0.0)
     for _ in 0..ROUNDS {
         for s in make.sticks {
             let gap = d.at[s.b].sub(d.at[s.a])
             let far = gap.length()
             if far < 0.00001 || far >= s.least && far <= s.most { continue }
-            let off = (far - (if far < s.least { s.least } else { s.most })) / far
-            let share = make.heavy[s.b] / (make.heavy[s.a] + make.heavy[s.b])
-            d.at[s.a] = d.at[s.a].plus(gap, off * share)
-            d.at[s.b] = d.at[s.b].plus(gap, 0.0 - off * (1.0 - share))
+            d.draws(make, s.a, s.b, gap, (far - (if far < s.least { s.least } else { s.most })) / far)
+        }
+        if d.holds > 0.0 {
+            for k in 0..d.held.len() {
+                let (a, b) = make.tone[k]
+                let gap = d.at[b].sub(d.at[a])
+                let far = gap.length()
+                if far > 0.00001 { d.draws(make, a, b, gap, (far - d.held[k]) / far * d.holds * PULLS) }
+            }
         }
         for i in 0..n { let low = floor[i] + make.thick[i]; if d.at[i].z < low { d.at[i].z = low } }
         for s in solids { for i in 0..n { if s.out(d.at[i], make.thick[i], true) is .Some((away, deep)) { d.at[i] = d.at[i].plus(away, lo(deep, EASES_OUT)) } } }
     }
     let quick = 0.0f32
     for i in 0..n {
-        let v = d.at[i].sub(was[i]).scale(1.0 / h)
+        let v = d.at[i].sub(d.was[i]).scale(1.0 / h)
         // What lies on the ground hardly slides, and does not spring.
         if d.at[i].z <= floor[i] + make.thick[i] + 0.002 {
             let k = hi(1.0 - 9.0 * h, 0.0)
@@ -101,4 +121,11 @@ priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>, heap: Hea
     }
     if quick < CALM * CALM { d.calm += h } else { d.calm = 0.0 }
     if d.calm > 0.35 { d.rests = true; for i in 0..n { d.v[i] = Vec3 {} } }
+}
+
+/// Two points come together by a share of the `gap` from one to the other, the light one more than the heavy one.
+priv fn Doll.draws(mut d: Doll, make: Make, a: u64, b: u64, gap: Vec3, off: f32) {
+    let share = make.heavy[b] / (make.heavy[a] + make.heavy[b])
+    d.at[a] = d.at[a].plus(gap, off * share)
+    d.at[b] = d.at[b].plus(gap, 0.0 - off * (1.0 - share))
 }

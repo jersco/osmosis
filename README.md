@@ -42,7 +42,7 @@ and a `Heap` stop them:
 
 | Call | What it does |
 |---|---|
-| `Doll.new(places, speeds)`, `doll.hit(point, speed)` | a body of a few points that falls, bends over itself and lies still (`rests`); `holds` lets it keep itself up for a moment |
+| `Doll.new(places, speeds)`, `doll.hit(point, speed)` | a body of a few points that falls, bends over itself and lies still (`rests`); `doll.tenses(make, strength)` has it keep the shape it was struck in while its strength lasts: `Make.tone` says which pairs of points muscles hold. It falls no slower for it |
 | `doll.advance(make, seconds)` | `Make` has the sticks between the points, how thick and how heavy they are; one serves all dolls of a kind |
 | `Litter.throw(Thrown { at, v, spin, half, .. })` | a helmet, a splinter, a drop: it flies, springs, rolls and comes to lie on its flat side |
 | `litter.advance(seconds)`, `litter.fell` | what came down just now, to leave a mark or make a sound |

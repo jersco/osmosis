@@ -53,3 +53,25 @@ test "a burst throws a doll and a shield away from it, and nothing beyond its re
     l.blown(b)
     assert !l.all[0u64].lies && l.all[1u64].lies
 }
+
+/// A body with its head, hands and feet held by muscles, struck at the chest: how near its feet come to its shoulders on the
+/// way, and where it was after a third of a second, high over the ground.
+priv fn struck(holds: f32) -> (f32, Vec3) {
+    let (make, at) = body()
+    make.tone = [(4u64, 2u64), (4u64, 3u64), (0u64, 7u64), (1u64, 8u64), (5u64, 2u64), (6u64, 3u64)]
+    let d = Doll.new([p.add(Vec3.new(0.0, 0.0, 5.0)) for p in at], [Vec3 {} for _ in at])
+    d.tenses(make, holds)
+    for k in 0..2u64 { d.hit(k, Vec3.new(-4.0, 0.0, 1.5)) }
+    let least = 9.0f32
+    let feet = apart(d.at, 0u64, 7u64)
+    for _ in 0..20u64 { d.advance(make, 1.0 / 60.0); least = lo(least, apart(d.at, 0u64, 7u64) / feet) }
+    let mid = Vec3 {}
+    for p in d.at { mid = mid.plus(p, 1.0 / 9.0) }
+    (least, mid)
+}
+test "a body with strength in it goes over as it stood, and falls as fast as one without" {
+    let (limp, there) = struck(0.0)
+    let (tense, here) = struck(0.8)
+    assert tense > limp + 0.02
+    assert here.sub(there).length() < 0.03
+}
