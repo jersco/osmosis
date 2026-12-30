@@ -105,6 +105,14 @@ bbox3d 0.2.2 on a like scene (200 blocks, a ball, 4 substeps) took 0.2 to 0.4 ms
 1.1 MB to a web build (0.7 MB with `--opt z`). It is faster in a crash (osmosis: 0.43 ms mean)
 and does much more; osmosis is smaller.
 
+The same scenes as `bench_*` functions (`bench/fast.blood`) are the ledger: `bench/baseline.tsv` is the saved run to
+compare against, and the sums it checks are the fingerprints.
+
+```sh
+blood bench bench --compare bench/baseline.tsv
+blood bench bench --save bench/baseline.tsv   # after a change you mean to keep
+```
+
 ## Work on it
 
 ```sh

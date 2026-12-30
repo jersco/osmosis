@@ -14,13 +14,18 @@ pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 { Vec3 { x: a.x + b.x, y: a.y + b.y, z
 pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 { Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
 pub fn Vec3.scale(a: Vec3, s: f32) -> Vec3 { Vec3 { x: a.x * s, y: a.y * s, z: a.z * s } }
 /// `a + b * s`.
+@budget(max_heap_allocs: 0)
 pub fn Vec3.plus(a: Vec3, b: Vec3, s: f32) -> Vec3 { Vec3 { x: a.x + b.x * s, y: a.y + b.y * s, z: a.z + b.z * s } }
+@budget(max_heap_allocs: 0)
 pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@budget(max_heap_allocs: 0)
 pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
     Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
 }
+@budget(max_heap_allocs: 0)
 pub fn Vec3.length(a: Vec3) -> f32 { a.dot(a).sqrt() }
 /// One meter long, the same way. Zero stays zero.
+@budget(max_heap_allocs: 0)
 pub fn Vec3.unit(a: Vec3) -> Vec3 {
     let l = a.length()
     if l > 0.000001 { a.scale(1.0 / l) } else { Vec3 {} }
@@ -54,6 +59,7 @@ pub fn Quat.facing(along: Vec3) -> Quat {
 }
 
 /// `b`, then `a`.
+@budget(max_heap_allocs: 0)
 pub fn Quat.times(a: Quat, b: Quat) -> Quat {
     Quat {
         x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -63,11 +69,13 @@ pub fn Quat.times(a: Quat, b: Quat) -> Quat {
     }
 }
 
+@budget(max_heap_allocs: 0)
 pub fn Quat.unit(q: Quat) -> Quat {
     let s = 1.0 / (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
     Quat { x: q.x * s, y: q.y * s, z: q.z * s, w: q.w * s }
 }
 
+@budget(max_heap_allocs: 0)
 pub fn Quat.turn(q: Quat, v: Vec3) -> Vec3 {
     let u = Vec3.new(q.x, q.y, q.z)
     let t = u.cross(v).scale(2.0)

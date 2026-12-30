@@ -24,6 +24,7 @@ pub enum Material {
     Own(Stuff),
 }
 
+@budget(max_heap_allocs: 0)
 pub fn Material.stuff(m: Material) -> Stuff {
     match m {
         .Stone => Stuff {},

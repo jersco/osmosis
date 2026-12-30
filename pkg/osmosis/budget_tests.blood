@@ -1,0 +1,47 @@
+/// The small vector and turn sums that the solver makes for every body in every step: each is budgeted to make no
+/// memory at all, and a call here proves it, because the budget traps the moment one is made.
+namespace osmosis
+
+test "the sums of two places make no memory and come out right" {
+    let a = Vec3.new(1.0, 2.0, 3.0)
+    let b = Vec3.new(4.0, 5.0, 6.0)
+    let sum = 0.0f32
+    for _ in 0..100u64 {
+        let plus = a.plus(b, 2.0)
+        sum += plus.x + plus.y + plus.z + a.dot(b)
+        let cross = a.cross(b)
+        sum += cross.x - cross.y + cross.z + a.length() + a.unit().length()
+    }
+    let plus = a.plus(b, 2.0)
+    assert plus.x == 9.0 && plus.y == 12.0 && plus.z == 15.0
+    assert a.dot(b) == 32.0
+    let cross = a.cross(b)
+    assert cross.x == 0.0 - 3.0 && cross.y == 6.0 && cross.z == 0.0 - 3.0
+    assert std.f32.abs(a.length() - 3.7416574) < 0.001
+    assert std.f32.abs(a.unit().length() - 1.0) < 0.001
+    assert Vec3 {}.unit().length() == 0.0
+    assert sum > 0.0
+}
+
+test "turns and what a stuff is make no memory and come out right" {
+    let q = Quat { x: 0.1, y: 0.2, z: 0.3, w: 0.9 }
+    let v = Vec3.new(1.0, 2.0, 3.0)
+    let sum = 0.0f32
+    for _ in 0..100u64 {
+        let turned = Quat {}.times(q)
+        let plain = Quat {}.unit()
+        let moved = q.turn(v)
+        sum += turned.x + turned.w + plain.w + moved.x + moved.y + moved.z
+        sum += Material.stuff(.Wood).density + Material.stuff(.Stone).mortar
+    }
+    let turned = Quat {}.times(q)
+    assert std.f32.abs(turned.x - 0.1) < 0.001 && std.f32.abs(turned.y - 0.2) < 0.001
+        && std.f32.abs(turned.z - 0.3) < 0.001 && std.f32.abs(turned.w - 0.9) < 0.001
+    let moved = Quat {}.turn(v)
+    assert moved.x == 1.0 && moved.y == 2.0 && moved.z == 3.0
+    let plain = Quat {}.unit()
+    assert plain.x == 0.0 && plain.w == 1.0
+    assert Material.stuff(.Wood).density == 600.0 && Material.stuff(.Stone).mortar == 3000.0
+    assert Material.stuff(.Own(Stuff { density: 7.0 })).density == 7.0
+    assert sum > 0.0
+}

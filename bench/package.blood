@@ -3,5 +3,6 @@ Package {
     name: "bench"
     src: "."
     entry: "bench.main"
+    caps: [.Stdio]
     deps: [Dep { name: "osmosis", caps: [] }]
 }

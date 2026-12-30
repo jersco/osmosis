@@ -1,0 +1,25 @@
+/// What a step costs, as `bench_*` functions for `blood bench`: each scene is built anew in every step, because a
+/// world that has settled would measure nothing. The sums are the fingerprints, so a change lands on the ledger.
+namespace bench
+
+/// 200 loose blocks, ten courses of twenty, each resting on two, hit by a ball: thirty steps of the crash.
+pub fn bench_pile(mut b: std.perf.Bencher) -> u64 {
+    let acc = 0u64
+    while b.step() {
+        let w = pile()
+        for _ in 0..30u64 { let _ = w.advance(osmosis.STEP) }
+        acc = acc.wrapping_add(w.fingerprint())
+    }
+    acc
+}
+
+/// A standing wall of 200 blocks hit by a ball: thirty steps.
+pub fn bench_wall(mut b: std.perf.Bencher) -> u64 {
+    let acc = 0u64
+    while b.step() {
+        let w = wall()
+        for _ in 0..30u64 { let _ = w.advance(osmosis.STEP) }
+        acc = acc.wrapping_add(w.fingerprint())
+    }
+    acc
+}

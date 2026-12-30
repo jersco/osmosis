@@ -1,0 +1,64 @@
+/// A seeded storm through the solver: random but valid blocks and balls, shoves and a blast, checked at every step.
+/// Nothing may become NaN, sink through the ground or leave a generous bound, and the same seed must land the same.
+namespace osmosis
+
+/// A world made from `seed` alone: a wall, a slab, a slope and blocks and balls thrown at them from seeded numbers.
+priv fn stress_world(seed: u64) -> (World, Vec<u64>) {
+    let w = World.new(seed)
+    let dice = Dice { at: seed }
+    let _ = w.wall(Vec3.new(0.0 - 6.0, 4.0, 0.0), Vec3.new(6.0, 4.0, 0.0), 3.0, .Stone)
+    let _ = w.rock(Vec3.new(3.0, 0.0 - 3.0, 0.25), Vec3.new(4.0, 4.0, 0.5))
+    let _ = w.slope(Vec3.new(0.0 - 6.0, 0.0 - 4.0, 2.0), Vec3.new(0.0 - 2.0, 0.0 - 4.0, 0.0), 3.0, 0.3)
+    let movers: Vec<u64> = []
+    for i in 0..48u64 {
+        // Four by four columns, three levels: neighbours begin clear of one another and fall a short way.
+        let x = 0.0 - 2.4 + (i % 4u64).to_f32() * 1.6 + dice.sway() * 0.1
+        let y = 0.0 - 2.4 + ((i / 4u64) % 4u64).to_f32() * 1.6 + dice.sway() * 0.1
+        let z = 0.7 + (i / 16u64).to_f32() * 1.5 + dice.roll() * 0.3
+        let size = Vec3.new(0.4 + dice.roll() * 0.4, 0.4 + dice.roll() * 0.4, 0.4 + dice.roll() * 0.3)
+        let turn = Quat { x: dice.sway() * 0.3, y: dice.sway() * 0.3, z: dice.sway() * 0.3, w: 1.0 }.unit()
+        movers.push(w.block(Vec3.new(x, y, z), size, if i % 3u64 == 0u64 { .Wood } else { .Stone }, turn))
+    }
+    for _ in 0..8u64 {
+        let at = Vec3.new(dice.sway() * 6.0, 0.0 - 8.0 - dice.roll() * 2.0, 1.0 + dice.roll() * 3.0)
+        let speed = Vec3.new(dice.sway() * 4.0, 10.0 + dice.roll() * 8.0, 2.0 + dice.roll() * 3.0)
+        movers.push(w.ball(at, 0.3 + dice.roll() * 0.2, .Stone, speed))
+    }
+    (w, movers)
+}
+
+/// How low a block's lowest corner is, and a ball's lowest point.
+priv fn stress_lowest(p: Piece) -> f32 {
+    if p.kind == .Ball { return p.at.z - p.half.z }
+    let a = Axes.of(p.turn)
+    p.at.z - (absf(a.x.z) * p.half.x + absf(a.y.z) * p.half.y + absf(a.z.z) * p.half.z)
+}
+
+/// Runs one seeded storm, asserting at every step as it goes. Says where everything ended.
+priv fn stress_run(seed: u64) -> u64 {
+    let (w, movers) = stress_world(seed)
+    let dice = Dice { at: seed ^ 0x5EED5EEDu64 }
+    for step in 0..300u64 {
+        if step == 120u64 { w.blast(Vec3.new(0.0, 0.0, 1.0), 4.0, Push { out: 5.0 }) }
+        if step % 40u64 == 39u64 {
+            let who = movers[(dice.roll() * movers.len().to_f32()).to_u64() % movers.len()]
+            w.shove(who, Vec3.new(dice.sway() * 6.0, dice.sway() * 6.0, 4.0 + dice.roll() * 4.0), Vec3.new(dice.sway() * 3.0, dice.sway() * 3.0, dice.sway() * 3.0))
+        }
+        let _ = w.advance(STEP)
+        for p in w.pieces() {
+            assert(p.at.x == p.at.x && p.at.y == p.at.y && p.at.z == p.at.z && p.turn.w == p.turn.w)
+            assert(absf(p.at.x) < 200.0 && absf(p.at.y) < 200.0 && absf(p.at.z) < 200.0)
+            // The scenery is not checked: a slope's slab is sunk into the ground at its low end by construction.
+            if (p.kind == .Block || p.kind == .Ball) && p.number.to_u64() >= movers[0u64] { assert(stress_lowest(p) >= 0.0 - 0.08) }
+        }
+    }
+    w.fingerprint()
+}
+
+test "a seeded storm stays sound, and the same seed lands the same twice" {
+    let first = stress_run(12345u64)
+    let again = stress_run(12345u64)
+    assert(first == again)
+    let other = stress_run(987654321u64)
+    assert(other != first)
+}

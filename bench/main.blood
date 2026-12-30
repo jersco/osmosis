@@ -4,12 +4,12 @@ namespace bench
 const STEPS: u64 = 300
 
 /// The stone that the other engine's scene uses, so that the two can be compared.
-priv fn stone() -> osmosis.Material { .Own(osmosis.Stuff { grip: 0.6, bounce: 0.1 }) }
+fn stone() -> osmosis.Material { .Own(osmosis.Stuff { grip: 0.6, bounce: 0.1 }) }
 
-priv fn ball(mut w: osmosis.World) { let _ = w.ball(osmosis.Vec3.new(0.0, -8.0, 2.0), 0.8, stone(), osmosis.Vec3.new(0.0, 20.0, 2.0)) }
+fn ball(mut w: osmosis.World) { let _ = w.ball(osmosis.Vec3.new(0.0, -8.0, 2.0), 0.8, stone(), osmosis.Vec3.new(0.0, 20.0, 2.0)) }
 
 /// 200 loose blocks, ten courses of twenty, each resting on two.
-priv fn pile() -> osmosis.World {
+fn pile() -> osmosis.World {
     let w = osmosis.World.new(1)
     for r in 0..10u64 {
         for c in 0..20u64 {
@@ -21,7 +21,7 @@ priv fn pile() -> osmosis.World {
     w
 }
 
-priv fn wall() -> osmosis.World {
+fn wall() -> osmosis.World {
     let w = osmosis.World.new(1)
     let _ = w.wall(osmosis.Vec3.new(-10.0, 0.0, 0.0), osmosis.Vec3.new(10.0, 0.0, 0.0), 5.0, .Stone)
     ball(mut w)
