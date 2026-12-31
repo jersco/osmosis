@@ -45,6 +45,9 @@ struct Wall {
 pub fn World.wall(mut w: World, from: Vec3, to: Vec3, height: f32, material: Material, size: Vec3 = Vec3 { x: LONG, y: THICK, z: HIGH }) -> (u64, u64) {
     let line = Vec3.new(to.x - from.x, to.y - from.y, 0.0)
     let length = line.length()
+    if !(length > 0.0) || !(height > 0.0) || !(size.x > 0.0) || !(size.y > 0.0) || !(size.z > 0.0) {
+        return (if w.bodies.len() > 0u64 { w.bodies.len() - 1u64 } else { 0u64 }, 0u64)
+    }
     let along = line.unit()
     let across = std.num.max(std.f32.round(length / size.x).to_u64(), 1u64)
     let long = length / across.to_f32()

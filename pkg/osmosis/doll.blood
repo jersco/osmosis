@@ -125,7 +125,10 @@ priv fn Doll.step(mut d: Doll, make: Make, h: f32, solids: Vec<Solid>, heap: Hea
 
 /// Two points come together by a share of the `gap` from one to the other, the light one more than the heavy one.
 priv fn Doll.draws(mut d: Doll, make: Make, a: u64, b: u64, gap: Vec3, off: f32) {
-    let share = make.heavy[b] / (make.heavy[a] + make.heavy[b])
+    let wa = hi(make.heavy[a], 0.0)
+    let wb = hi(make.heavy[b], 0.0)
+    let total = wa + wb
+    let share = if total > 0.0 { wb / total } else { 0.5 }
     d.at[a] = d.at[a].plus(gap, off * share)
     d.at[b] = d.at[b].plus(gap, 0.0 - off * (1.0 - share))
 }

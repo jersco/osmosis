@@ -43,6 +43,9 @@ priv fn hi(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 priv fn absf(a: f32) -> f32 { if a < 0.0 { 0.0 - a } else { a } }
 priv fn clampf(x: f32, least: f32, most: f32) -> f32 { if x < least { least } else if x > most { most } else { x } }
 
+/// The least that a size or density may be, in meters or kilograms a cubic meter: zero and below are taken as this.
+priv const LEAST: f32 = 0.001
+
 /// How a body is turned, as a unit quaternion.
 @derive(Copy, Eq)
 pub struct Quat { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0, pub w: f32 = 1.0 }
@@ -71,7 +74,9 @@ pub fn Quat.times(a: Quat, b: Quat) -> Quat {
 
 @budget(max_heap_allocs: 0)
 pub fn Quat.unit(q: Quat) -> Quat {
-    let s = 1.0 / (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
+    let l = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
+    if l <= 0.000001 { return Quat {} }
+    let s = 1.0 / l
     Quat { x: q.x * s, y: q.y * s, z: q.z * s, w: q.w * s }
 }
 

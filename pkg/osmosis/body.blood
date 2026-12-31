@@ -125,17 +125,19 @@ fn Body.reach(b: Body) -> Vec3 {
 }
 
 fn Body.solid(at: Vec3, half: Vec3, round: bool, material: Material, state: State) -> Body {
+    let h = Vec3.new(hi(half.x, LEAST), hi(half.y, LEAST), hi(half.z, LEAST))
     let stuff = material.stuff()
-    let volume = if round { 4.18879 * half.x * half.x * half.x } else { 8.0 * half.x * half.y * half.z }
-    let mass = stuff.density * volume
+    let density = hi(stuff.density, LEAST)
+    let volume = if round { 4.18879 * h.x * h.x * h.x } else { 8.0 * h.x * h.y * h.z }
+    let mass = density * volume
     let spin = if round {
-        let i = 1.0 / (0.4 * mass * half.x * half.x)
+        let i = 1.0 / (0.4 * mass * h.x * h.x)
         Vec3.new(i, i, i)
     } else {
         let k = mass / 3.0
-        Vec3.new(1.0 / (k * (half.y * half.y + half.z * half.z)), 1.0 / (k * (half.x * half.x + half.z * half.z)), 1.0 / (k * (half.x * half.x + half.y * half.y)))
+        Vec3.new(1.0 / (k * (h.y * h.y + h.z * h.z)), 1.0 / (k * (h.x * h.x + h.z * h.z)), 1.0 / (k * (h.x * h.x + h.y * h.y)))
     }
-    Body { at, half, round, state, stuff, material, mass, spin, was_at: at }
+    Body { at, half: h, round, state, stuff: Stuff { density, ..stuff }, material, mass, spin, was_at: at }
 }
 
 /// How deep a body of a world in a plane is, half of it: more than two ever overlap, so that they are never pushed apart
@@ -146,7 +148,8 @@ priv const DEEP: f32 = 0.5
 /// Of an axis that it does not turn about, one over the inertia is zero, which is all that the solver asks.
 fn Body.flat(b: Body) -> Body {
     let half = if b.round { b.half } else { Vec3.new(b.half.x, DEEP, b.half.z) }
-    let mass = b.stuff.density * if b.round { 3.14159 * half.x * half.x } else { 4.0 * half.x * half.z }
+    let density = hi(b.stuff.density, LEAST)
+    let mass = density * if b.round { 3.14159 * half.x * half.x } else { 4.0 * half.x * half.z }
     let about = if b.round { 0.5 * mass * half.x * half.x } else { mass / 3.0 * (half.x * half.x + half.z * half.z) }
     let at = Vec3.new(b.at.x, 0.0, b.at.z)
     let spin = Vec3.new(0.0, if b.state == .Anchored { 0.0 } else { 1.0 / about }, 0.0)

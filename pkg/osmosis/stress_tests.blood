@@ -70,3 +70,95 @@ test "a rock as wide as a land bears what falls on it" {
     for _ in 0..120u64 { let _ = w.advance(STEP) }
     assert absf(w.pieces()[k].at.z - 2.2) < 0.05
 }
+
+priv fn stress_finite(x: f32) -> bool { x == x && absf(x) < 1.0e20 }
+
+priv fn stress_odd(seed: u64, zero: bool) -> u64 {
+    let w = World.new(seed)
+    let size = if zero { Vec3 {} } else { Vec3.new(-0.5, -0.5, -0.5) }
+    let density = if zero { 0.0 } else { -4.0 }
+    let _ = w.block(Vec3.new(0.0, 0.0, 1.0), size, .Stone)
+    let _ = w.block(Vec3.new(1.5, 0.0, 1.0), Vec3.new(1.0, 1.0, 1.0), .Own(Stuff { density }))
+    let _ = w.rock(Vec3.new(0.0 - 1.5, 0.0, 0.25), size)
+    let _ = w.ball(Vec3.new(0.0, 2.0, 2.0), if zero { 0.0 } else { -0.5 }, .Stone, Vec3.new(0.0, 0.0, -1.0))
+    let _ = w.slope(Vec3.new(-2.0, 3.0, 1.0), Vec3.new(2.0, 3.0, 0.0), if zero { 0.0 } else { -1.0 }, if zero { 0.0 } else { -0.2 })
+    for _ in 0..120u64 { let _ = w.advance(STEP) }
+    for p in w.pieces() {
+        assert stress_finite(p.at.x) && stress_finite(p.at.y) && stress_finite(p.at.z)
+        assert stress_finite(p.turn.x) && stress_finite(p.turn.y) && stress_finite(p.turn.z) && stress_finite(p.turn.w)
+        assert stress_finite(p.half.x) && stress_finite(p.half.y) && stress_finite(p.half.z)
+    }
+    w.fingerprint()
+}
+
+test "zero and negative sizes and densities leave sound bodies and the same wheels" {
+    for zero in [true, false] {
+        let first = stress_odd(7u64, zero)
+        let again = stress_odd(7u64, zero)
+        assert first == again
+    }
+    let w = World.new(3u64)
+    let zero = w.block(Vec3.new(0.0, 0.0, 1.0), Vec3.new(0.0, 0.0, 0.0), .Stone)
+    let flat = World.flat(4u64)
+    let _ = flat.block(Vec3.new(0.0, 0.0, 1.0), Vec3.new(0.0, 0.0, 0.0), .Own(Stuff { density: 0.0 }))
+    let _ = flat.ball(Vec3.new(1.0, 0.0, 1.0), 0.0, .Stone, Vec3 {})
+    for _ in 0..60u64 {
+        let _ = w.advance(STEP)
+        let _ = flat.advance(STEP)
+    }
+    let p = w.pieces()[zero]
+    assert stress_finite(p.at.x) && stress_finite(p.at.y) && stress_finite(p.at.z) && stress_finite(p.turn.w)
+    for q in flat.pieces() {
+        assert stress_finite(q.at.x) && stress_finite(q.at.y) && stress_finite(q.at.z) && stress_finite(q.turn.w)
+    }
+    let none = World.flat(5u64)
+    let _ = none.block(Vec3.new(0.0, 0.0, 1.0), Vec3.new(0.0, 0.0, 0.0), .Stone)
+    let _ = none.advance(STEP)
+    assert stress_finite(none.pieces()[0].turn.w)
+}
+
+test "a wall of no size or a size below zero is empty and does not trap" {
+    let w = World.new(5u64)
+    let sizes: Vec<Vec3> = [Vec3.new(0.0, 0.5, 0.5), Vec3.new(-1.0, 0.5, 0.5), Vec3.new(1.0, 0.0, 0.5), Vec3.new(1.0, 0.5, 0.0), Vec3.new(1.0, -0.5, 0.5), Vec3.new(1.0, 0.5, -0.5)]
+    for size in sizes {
+        let (_, count) = w.wall(Vec3.new(-2.0, 0.0, 0.0), Vec3.new(2.0, 0.0, 0.0), 2.0, .Stone, size)
+        assert count == 0u64
+    }
+    let (_, down) = w.wall(Vec3.new(-2.0, 0.0, 0.0), Vec3.new(2.0, 0.0, 0.0), 0.0, .Stone)
+    let (_, flat) = w.wall(Vec3.new(-2.0, 0.0, 0.0), Vec3.new(2.0, 0.0, 0.0), -1.0, .Stone)
+    let (_, none) = w.wall(Vec3.new(0.0, 0.0, 0.0), Vec3.new(0.0, 0.0, 0.0), 2.0, .Stone)
+    assert down == 0u64 && flat == 0u64 && none == 0u64
+    assert w.pieces().len() == 0u64
+    assert w.advance(STEP) == 0
+    assert w.settled()
+}
+
+test "a wall of a material with no density still stands" {
+    let w = World.new(6u64)
+    let (_, count) = w.wall(Vec3.new(-2.0, 0.0, 0.0), Vec3.new(2.0, 0.0, 0.0), 1.0, .Own(Stuff { density: 0.0 }))
+    assert count > 0u64
+    assert w.settled()
+    for _ in 0..10u64 { let _ = w.advance(STEP) }
+    for p in w.pieces() { assert stress_finite(p.at.x) && p.at.z > 0.0 }
+}
+
+test "a doll whose points weigh nothing or less still falls soundly" {
+    let at: Vec<Vec3> = [Vec3.new(0.0, 0.0, 1.0), Vec3.new(0.2, 0.0, 1.0)]
+    let sticks: Vec<Stick> = [Stick.new(0u64, 1u64, 0.2)]
+    let make = Make { sticks: sticks, thick: [0.1f32, 0.1], heavy: [0.0f32, 0.0] }
+    let d = Doll.new(at, [Vec3 {} for _ in at])
+    for _ in 0..120u64 { d.advance(make, STEP) }
+    assert d.rests
+    for p in d.at { assert stress_finite(p.x) && stress_finite(p.y) && stress_finite(p.z) && p.z >= 0.0 - 0.01 }
+    let light = Make { sticks: [Stick.new(0u64, 1u64, 0.2)], thick: [0.1f32, 0.1], heavy: [-5.0f32, -3.0] }
+    let e = Doll.new(at, [Vec3 {} for _ in at])
+    for _ in 0..120u64 { e.advance(light, STEP) }
+    for p in e.at { assert stress_finite(p.x) && stress_finite(p.y) && stress_finite(p.z) }
+}
+
+test "a turn of no length is the identity" {
+    let q = Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }.unit()
+    assert q.x == 0.0 && q.y == 0.0 && q.z == 0.0 && q.w == 1.0
+    let v = Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }.turn(Vec3.new(1.0, 2.0, 3.0))
+    assert v.x == 1.0 && v.y == 2.0 && v.z == 3.0
+}
