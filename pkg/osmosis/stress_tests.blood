@@ -62,3 +62,11 @@ test "a seeded storm stays sound, and the same seed lands the same twice" {
     let other = stress_run(987654321u64)
     assert(other != first)
 }
+
+test "a rock as wide as a land bears what falls on it" {
+    let w = World.new(1u64)
+    let _ = w.rock(Vec3.new(0.0, 0.0, 0.0), Vec3.new(60000.0, 60000.0, 4.0))
+    let k = w.block(Vec3.new(0.0, 0.0, 3.0), Vec3.new(0.4, 0.4, 0.4), .Stone)
+    for _ in 0..120u64 { let _ = w.advance(STEP) }
+    assert absf(w.pieces()[k].at.z - 2.2) < 0.05
+}

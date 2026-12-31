@@ -7,7 +7,7 @@ priv const CELL: f32 = 1.1
 priv const BUCKETS: u64 = 4096
 priv const NONE: u32 = 0xFFFFFFFFu32
 /// A body that reaches into more cubes than this is kept in one list that everybody looks through.
-priv const WIDE: i32 = 64
+priv const WIDE: i64 = 64
 
 /// The cubes that a body reaches into. `x1 < x0` is none.
 @derive(Copy, Eq)
@@ -24,7 +24,8 @@ fn Cells.over(least: Vec3, most: Vec3) -> Cells {
     }
 }
 
-fn Cells.wide(c: Cells) -> bool { (c.x1 - c.x0 + 1) * (c.y1 - c.y0 + 1) * (c.z1 - c.z0 + 1) > WIDE }
+/// Counted in 64 bits: a rock as wide as a land reaches into more cubes than 32 bits can count.
+fn Cells.wide(c: Cells) -> bool { (c.x1 - c.x0 + 1).to_i64() * (c.y1 - c.y0 + 1).to_i64() * (c.z1 - c.z0 + 1).to_i64() > WIDE }
 
 struct Grid {
     heads: Vec<u32>,
